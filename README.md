@@ -339,6 +339,7 @@ $env:SELENIUM_ARTICLE_TITLE="Mi articulo de prueba"
 ### ¿Qué validan estas pruebas?
 - `test_01_solo_comite_puede_deshabilitar_admin_no_ve_boton`: Verifica que el rol Administrador no visualiza el botón `Deshabilitar` en `/articles`.
 - `test_02_comite_deshabilita_articulo_con_confirmacion_y_desaparece`: Inicia sesión como Miembro del Comité Científico, valida que el motivo sea obligatorio, confirma la acción irreversible en `ConfirmActionModal` y comprueba que el artículo desaparece de los listados sin opción de rehabilitarse.
+- `test_03_comite_registra_evaluacion_y_queda_bloqueada`: Inicia sesión como Miembro del Comité Científico, abre una revisión pendiente en `/versions`, valida que sin puntajes/observación no se envíe, registra calificaciones (1–5), comentario y veredicto en `ConfirmActionModal`, y verifica que la evaluación quede en modo solo lectura (impidiendo modificarla).
 - *(Nota: si el usuario tiene múltiples roles, la prueba selecciona automáticamente el rol correspondiente en el modal de inicio de sesión).*
 
 ---

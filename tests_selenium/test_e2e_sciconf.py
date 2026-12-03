@@ -97,16 +97,20 @@ class SciConfDisableArticleE2ETests(unittest.TestCase):
 
         self.wait.until(EC.url_to_be(f"{BASE_URL}/"))
         self.wait.until(
-            EC.visibility_of_element_located((By.XPATH, "//h2[contains(text(), 'Bienvenido a SciConf')]"))
+            EC.visibility_of_element_located(
+                (By.XPATH, "//h2[contains(text(), 'Hola,') or contains(text(), 'Bienvenido a SciConf')]")
+            )
         )
 
     def logout(self):
         logout_btn = self.wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Cerrar sesión']"))
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Cerrar sesión')]"))
         )
         logout_btn.click()
-        self.wait.until(EC.alert_is_present())
-        self.driver.switch_to.alert.accept()
+        confirm_logout_btn = self.wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Sí, cerrar sesión']"))
+        )
+        confirm_logout_btn.click()
         self.wait.until(EC.url_to_be(f"{BASE_URL}/login"))
 
     def test_01_solo_comite_puede_deshabilitar_admin_no_ve_boton(self):
@@ -221,6 +225,89 @@ class SciConfDisableArticleE2ETests(unittest.TestCase):
         # Verificar también que ya no hay ningún botón "Habilitar" en la tabla
         enable_buttons = self.driver.find_elements(By.XPATH, "//button[contains(., 'Habilitar')]")
         self.assertEqual(len(enable_buttons), 0)
+
+    def test_03_comite_registra_evaluacion_y_queda_bloqueada(self):
+        """
+        HU Registrar Evaluación:
+        1. Miembro del Comité accede a Versiones y Revisiones -> Mis Revisiones Asignadas.
+        2. Abre una revisión pendiente ('Realizar Evaluación').
+        3. Valida campos obligatorios (calificación por criterios, observación y veredicto).
+        4. Confirma el envío en ConfirmActionModal y verifica que la evaluación queda en modo solo lectura
+           (impidiendo modificarla después).
+        """
+        self.login(COMMITTEE_USER, COMMITTEE_PASSWORD, role="Miembro Comité Científico")
+        self.driver.get(f"{BASE_URL}/versions")
+
+        self.wait.until(
+            EC.visibility_of_element_located((By.XPATH, "//h2[contains(text(), 'Versiones y Revisiones')]"))
+        )
+        reviews_tab = self.wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Mis Revisiones Asignadas')]"))
+        )
+        reviews_tab.click()
+
+        # Buscar una revisión pendiente de evaluación
+        eval_btn = self.wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Realizar Evaluación')]"))
+        )
+        eval_btn.click()
+
+        # Esperar a que abra ReviewModal
+        self.wait.until(
+            EC.visibility_of_element_located((By.XPATH, "//h4[contains(., '1. Evaluación Inicial')]"))
+        )
+
+        # Intentar enviar sin calificación ni observación -> NO debe abrir ConfirmActionModal
+        accept_btn = self.driver.find_element(By.XPATH, "//button[contains(., 'Aceptar Artículo')]")
+        accept_btn.click()
+        confirm_btns = self.driver.find_elements(By.XPATH, "//button[normalize-space()='Confirmar y enviar']")
+        self.assertEqual(len(confirm_btns), 0, "No debe permitir enviar evaluación sin puntajes y comentarios.")
+
+        # 1. Calificación por criterios (1 a 5): Originalidad=5, Pertinencia=4, Calidad Técnica=5
+        self.driver.find_element(
+            By.XPATH, "//span[normalize-space()='Originalidad']/following-sibling::div//button[normalize-space()='5']"
+        ).click()
+        self.driver.find_element(
+            By.XPATH, "//span[normalize-space()='Pertinencia']/following-sibling::div//button[normalize-space()='4']"
+        ).click()
+        self.driver.find_element(
+            By.XPATH, "//span[normalize-space()='Calidad Técnica']/following-sibling::div//button[normalize-space()='5']"
+        ).click()
+        self.wait.until(
+            EC.visibility_of_element_located((By.XPATH, "//span[contains(., 'Promedio: 4.7 / 5.0')]"))
+        )
+
+        # 2. Observación / comentarios obligatorios
+        comments_box = self.driver.find_element(
+            By.CSS_SELECTOR, "textarea[placeholder='Escribe aquí los comentarios detallados...']"
+        )
+        comments_box.send_keys("Evaluación E2E: excelente aporte metodológico y claridad técnica.")
+
+        # 3. Veredicto (Aceptar Artículo) + ConfirmActionModal
+        accept_btn.click()
+        self.wait.until(
+            EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), 'no podrás editarlas ni deshacerlas')]"))
+        )
+        self.wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='Confirmar y enviar']"))
+        ).click()
+
+        # Esperar a que se registre y pase a modo solo lectura
+        self.wait.until(
+            EC.visibility_of_element_located((By.XPATH, "//h5[contains(., 'Evaluaciones de los otros jurados')]"))
+        )
+        self.assertFalse(comments_box.is_enabled(), "El campo de observaciones debe quedar bloqueado tras evaluar.")
+        self.assertEqual(
+            len(self.driver.find_elements(By.XPATH, "//button[contains(., 'Aceptar Artículo')]")),
+            0,
+            "No debe mostrar botones de veredicto después de registrar la evaluación.",
+        )
+
+        # Verificar que todos los botones de puntuación quedaron deshabilitados
+        score_btn = self.driver.find_element(
+            By.XPATH, "//span[normalize-space()='Originalidad']/following-sibling::div//button[normalize-space()='5']"
+        )
+        self.assertFalse(score_btn.is_enabled(), "Las calificaciones no deben poder modificarse tras enviar.")
 
 
 if __name__ == "__main__":

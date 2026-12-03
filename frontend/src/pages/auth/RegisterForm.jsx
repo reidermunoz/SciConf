@@ -2,8 +2,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { createUser } from "../../api/userApi";
 import PasswordInput from "../../components/common/PasswordInput";
+import AuthLayout from "../../components/layout/AuthLayout";
 
 // 1. Esquema de validación con Zod
 const registerSchema = z.object({
@@ -63,7 +65,7 @@ export default function RegisterForm() {
                 phone: data.phone || null,
             });
 
-            alert("¡Usuario registrado exitosamente en la base de datos!");
+            toast.success("¡Usuario registrado exitosamente en la base de datos!");
             navigate("/login");
         } catch (err) {
             console.error("Error al registrar:", err.response?.data || err);
@@ -75,29 +77,23 @@ export default function RegisterForm() {
                     setError(field, { message: [].concat(messages).join(" ") });
                 });
             } else {
-                alert("Ocurrió un error al registrar. Por favor revisa los datos.");
+                toast.error("Ocurrió un error al registrar. Por favor revisa los datos.");
             }
         }
     });
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12 sm:px-6 lg:px-8">
-            <div className="w-full max-w-xl">
-                {/* Logo y Encabezado */}
-                <div className="mb-8 text-center">
-                    <h1 className="text-3xl font-extrabold tracking-tight text-gray-900">
-                        Sci<span className="text-brand-500">Conf</span>
-                    </h1>
-                    <p className="mt-2 text-sm text-gray-500">
+        <AuthLayout maxWidth="max-w-xl">
+            {/* Tarjeta del Formulario */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+                <div className="mb-6">
+                    <h2 className="text-2xl font-bold tracking-tight text-gray-900">
+                        Crear Cuenta
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
                         Crea tu cuenta de autor para postular y participar en la conferencia
                     </p>
                 </div>
-
-                {/* Tarjeta del Formulario */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-                    <h2 className="mb-6 text-xl font-bold text-gray-800">
-                        Crear Cuenta
-                    </h2>
 
                     <form onSubmit={onSubmit} className="flex flex-col gap-4">
                         {/* 1. Nombre y Apellido en 2 columnas */}
@@ -257,11 +253,10 @@ export default function RegisterForm() {
                             to="/login"
                             className="font-medium text-brand-600 hover:text-brand-500 hover:underline"
                         >
-                            Inicia sesión aquí
+                            Inicia sesión
                         </Link>
                     </p>
                 </div>
-            </div>
-        </div>
+        </AuthLayout>
     );
 }

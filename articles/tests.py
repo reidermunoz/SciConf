@@ -457,3 +457,537 @@ class ArticleListQueryCountTests(APITestCase):
             self.client.get('/api/v1/articles/')
         role_queries = [q for q in ctx.captured_queries if 'users_role' in q['sql'] and 'JOIN' not in q['sql']]
         self.assertEqual(role_queries, [])
+
+
+class AgendaModuleTests(APITestCase):
+    """Pruebas de reglas de negocio del Módulo de Agenda: horarios, salas, cruces, autogeneración, publicación y baja por deshabilitación."""
+
+    def setUp(self):
+        self.role_author, _ = Role.objects.get_or_create(name='Autor')
+        self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+
+        self.author1 = User.objects.create_user(
+            username='autor_ag1', email='autor_ag1@test.com',
+            first_name='Carlos', last_name='Pérez', password='Password123!'
+        )
+        self.author1.roles.add(self.role_author)
+
+        self.author2 = User.objects.create_user(
+            username='autor_ag2', email='autor_ag2@test.com',
+            first_name='Laura', last_name='Gómez', password='Password123!'
+        )
+        self.author2.roles.add(self.role_author)
+
+        self.committee = User.objects.create_user(
+            username='comite_ag', email='comite_ag@test.com',
+            first_name='Marta', last_name='Comité', password='Password123!'
+        )
+        self.committee.roles.add(self.role_committee)
+
+        token = RefreshToken.for_user(self.committee).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # Configurar horario global de conferencia (2026-12-07 a 2026-12-11)
+        cfg_res = self.client.post('/api/v1/agenda/config/', {
+            'start_date': '2026-12-07',
+            'end_date': '2026-12-11',
+            'daily_start_time': '08:00',
+            'daily_end_time': '18:00',
+            'lunch_start_time': '12:00',
+            'lunch_end_time': '14:00',
+            'presentation_duration_minutes': 45,
+        }, format='json')
+        self.assertIn(cfg_res.status_code, (status.HTTP_200_OK, status.HTTP_201_CREATED))
+
+        r1 = self.client.post('/api/v1/agenda/rooms/', {'name': 'Sala A', 'capacity': 80, 'is_active': True}, format='json')
+        r2 = self.client.post('/api/v1/agenda/rooms/', {'name': 'Sala B', 'capacity': 60, 'is_active': True}, format='json')
+        self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
+        self.room_a_id = r1.data['id']
+        self.room_b_id = r2.data['id']
+
+    def test_session_and_slot_business_rules_and_validations(self):
+        from .models import ArticleStatus
+
+        # 1. No permitir sesión que cruce el horario de almuerzo (12:00 - 14:00)
+        lunch_sess = self.client.post('/api/v1/agenda/sessions/', {
+            'title': 'Sesión en Almuerzo',
+            'thematic_line': 'Sistemas Inteligentes',
+            'room': self.room_a_id,
+            'date': '2026-12-07',
+            'start_time': '11:30',
+            'end_time': '13:00',
+        }, format='json')
+        self.assertEqual(lunch_sess.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. No permitir sesión fuera de la jornada diaria (08:00 - 18:00)
+        outside_sess = self.client.post('/api/v1/agenda/sessions/', {
+            'title': 'Sesión Nocturna',
+            'thematic_line': 'Sistemas Inteligentes',
+            'room': self.room_a_id,
+            'date': '2026-12-07',
+            'start_time': '17:00',
+            'end_time': '19:00',
+        }, format='json')
+        self.assertEqual(outside_sess.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Crear sesión válida en Sala A (08:00 - 11:00)
+        s_a = self.client.post('/api/v1/agenda/sessions/', {
+            'title': 'Sesión IA Mañana',
+            'thematic_line': 'Sistemas Inteligentes',
+            'room': self.room_a_id,
+            'date': '2026-12-07',
+            'start_time': '08:00',
+            'end_time': '11:00',
+        }, format='json')
+        self.assertEqual(s_a.status_code, status.HTTP_201_CREATED)
+        session_a_id = s_a.data['id']
+
+        # 4. No permitir cruce de horario en la misma sala
+        overlap_sess = self.client.post('/api/v1/agenda/sessions/', {
+            'title': 'Sesión Solapada Sala A',
+            'thematic_line': 'Sistemas de software',
+            'room': self.room_a_id,
+            'date': '2026-12-07',
+            'start_time': '10:00',
+            'end_time': '11:30',
+        }, format='json')
+        self.assertEqual(overlap_sess.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Crear sesión en paralelo en Sala B (08:00 - 11:00) de otra línea temática
+        s_b = self.client.post('/api/v1/agenda/sessions/', {
+            'title': 'Sesión Software Mañana',
+            'thematic_line': 'Sistemas de software',
+            'room': self.room_b_id,
+            'date': '2026-12-07',
+            'start_time': '08:00',
+            'end_time': '11:00',
+        }, format='json')
+        self.assertEqual(s_b.status_code, status.HTTP_201_CREATED)
+        session_b_id = s_b.data['id']
+
+        # 6. No permitir programar artículo sin aval (ej. POSTULADO)
+        art_unendorsed = Article.objects.create(
+            title='Artículo Sin Aval',
+            abstract='Resumen',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author1,
+            status=ArticleStatus.POSTULADO,
+        )
+        bad_status_slot = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_a_id,
+            'article': art_unendorsed.id,
+            'presenter': 'Carlos Pérez',
+            'start_time': '08:00',
+            'end_time': '08:45',
+        }, format='json')
+        self.assertEqual(bad_status_slot.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 7. No permitir artículo cuya línea temática no coincida con la de la sesión
+        art_software = Article.objects.create(
+            title='Arquitectura Microservicios',
+            abstract='Resumen',
+            thematic_line='Sistemas de software',
+            author=self.author1,
+            status=ArticleStatus.CON_AVAL_PRESENTACION,
+        )
+        mismatch_slot = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_a_id,  # Sesión de Sistemas Inteligentes
+            'article': art_software.id,
+            'presenter': 'Carlos Pérez',
+            'start_time': '08:00',
+            'end_time': '08:45',
+        }, format='json')
+        self.assertEqual(mismatch_slot.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 8. Programar artículo válido en Sala A (08:00 - 08:45)
+        art_ia1 = Article.objects.create(
+            title='Redes Neuronales Profundas',
+            abstract='Resumen',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author1,
+            status=ArticleStatus.CON_AVAL_PRESENTACION,
+        )
+        ok_slot1 = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_a_id,
+            'article': art_ia1.id,
+            'presenter': 'Carlos Pérez',
+            'start_time': '08:00',
+            'end_time': '08:45',
+        }, format='json')
+        self.assertEqual(ok_slot1.status_code, status.HTTP_201_CREATED)
+
+        # 9. No permitir cruce de horario en la misma sala
+        art_ia2 = Article.objects.create(
+            title='Visión por Computador',
+            abstract='Resumen',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author2,
+            status=ArticleStatus.FINAL_ENTREGADO,
+        )
+        same_room_conflict = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_a_id,
+            'article': art_ia2.id,
+            'presenter': 'Laura Gómez',
+            'start_time': '08:30',
+            'end_time': '09:15',
+        }, format='json')
+        self.assertEqual(same_room_conflict.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 10. No permitir que el mismo autor/ponente (author1) esté programado en Sala B a la misma hora (08:00 - 08:45)
+        author_conflict = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_b_id,
+            'article': art_software.id,  # también de author1
+            'presenter': 'Carlos Pérez',
+            'start_time': '08:00',
+            'end_time': '08:45',
+        }, format='json')
+        self.assertEqual(author_conflict.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 11. Programar en horario sin cruce (09:00 - 09:45) en Sala B sí debe permitirse
+        ok_slot2 = self.client.post('/api/v1/agenda/slots/', {
+            'session': session_b_id,
+            'article': art_software.id,
+            'presenter': 'Carlos Pérez',
+            'start_time': '09:00',
+            'end_time': '09:45',
+        }, format='json')
+        self.assertEqual(ok_slot2.status_code, status.HTTP_201_CREATED)
+
+    def test_auto_generate_publish_notifications_and_disable_article_removes_slot(self):
+        from django.core import mail
+        from .models import ArticleStatus, AgendaSlot
+
+        art1 = Article.objects.create(
+            title='IA Generativa en Educación',
+            abstract='Resumen',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author1,
+            status=ArticleStatus.CON_AVAL_PRESENTACION,
+        )
+        art2 = Article.objects.create(
+            title='DevOps y Entrega Continua',
+            abstract='Resumen',
+            thematic_line='Software en la práctica',
+            author=self.author2,
+            status=ArticleStatus.CON_AVAL_PUBLICACION,
+        )
+
+        # 1. Sugerir Agenda Automática (genera propuesta en BORRADOR)
+        gen_res = self.client.post('/api/v1/agenda/auto-generate/')
+        self.assertEqual(gen_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(gen_res.data['details']['scheduled_count'], 2)
+        self.assertEqual(AgendaSlot.objects.count(), 2)
+
+        # 2. Mientras está en BORRADOR, el rol Autor ve config en BORRADOR y sessions vacío
+        author_token = RefreshToken.for_user(self.author1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {author_token}')
+        draft_overview = self.client.get('/api/v1/agenda/overview/')
+        self.assertEqual(draft_overview.status_code, status.HTTP_200_OK)
+        self.assertEqual(draft_overview.data['config']['agenda_status'], 'BORRADOR')
+        self.assertEqual(draft_overview.data['sessions'], [])
+
+        # 3. Comité publica la agenda -> cambia a PUBLICADA y envía correos a autores programados
+        committee_token = RefreshToken.for_user(self.committee).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {committee_token}')
+        mail.outbox.clear()
+
+        pub_res = self.client.post('/api/v1/agenda/publish/')
+        self.assertEqual(pub_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 2)
+
+        # 4. Si se edita un slot cuando la agenda ya está PUBLICADA, notifica al autor afectado
+        slot1 = AgendaSlot.objects.get(article=art1)
+        mail.outbox.clear()
+        edit_slot_res = self.client.patch(f'/api/v1/agenda/slots/{slot1.id}/', {
+            'presenter': 'Dr. Carlos Pérez',
+        }, format='json')
+        self.assertEqual(edit_slot_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(edit_slot_res.data['notifications_sent'], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.author1.email])
+
+        # 5. Deshabilitar un artículo programado elimina automáticamente su AgendaSlot
+        disable_res = self.client.post(f'/api/v1/articles/{art1.id}/disable/', {
+            'is_active': False,
+            'deactivation_reason': 'Incumplimiento de formato',
+        }, format='json')
+        self.assertEqual(disable_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(disable_res.data['removed_from_agenda'])
+        self.assertFalse(AgendaSlot.objects.filter(article=art1).exists())
+        self.assertEqual(AgendaSlot.objects.count(), 1)
+
+
+class DashboardSummaryTests(APITestCase):
+    """
+    Pruebas para GET /api/v1/dashboard/summary/ verificando filtrado por rol activo:
+    - ADMINISTRADOR / COMITE_CIENTIFICO: 5 KPIs y datos para 4 gráficos.
+    - AUTOR: filtrado estricto (autor o coautor), sin identidad de jurados, KPIs personales,
+      gráfico de distribución de estados propios y fechas límite vigentes.
+    """
+
+    def setUp(self):
+        from datetime import date, time, timedelta
+        from django.utils import timezone
+        from .models import (
+            ArticleStatus, ArticleCoAuthor, ConferenceDeadline,
+            ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus
+        )
+
+        self.role_admin, _ = Role.objects.get_or_create(name='Administrador del Sistema')
+        self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+        self.role_author, _ = Role.objects.get_or_create(name='Autor')
+
+        self.admin_user = User.objects.create_user(
+            username='admin_dash', email='admin_dash@test.com',
+            first_name='Admin', last_name='General', password='Password123!'
+        )
+        self.admin_user.roles.add(self.role_admin)
+
+        self.committee1 = User.objects.create_user(
+            username='jurado_d1', email='jurado_d1@test.com',
+            first_name='Elena', last_name='Jurado', password='Password123!'
+        )
+        self.committee1.roles.add(self.role_committee)
+
+        self.committee2 = User.objects.create_user(
+            username='jurado_d2', email='jurado_d2@test.com',
+            first_name='Roberto', last_name='Evaluador', password='Password123!'
+        )
+        self.committee2.roles.add(self.role_committee)
+
+        self.author1 = User.objects.create_user(
+            username='autor_d1', email='autor_d1@test.com',
+            first_name='Sofía', last_name='Autora', password='Password123!'
+        )
+        self.author1.roles.add(self.role_author)
+
+        self.author2 = User.objects.create_user(
+            username='autor_d2', email='autor_d2@test.com',
+            first_name='Pedro', last_name='Otro', password='Password123!'
+        )
+        self.author2.roles.add(self.role_author)
+
+        # Artículos de author1 (2 propios + 1 como coautor en artículo de author2)
+        self.art_postulado = Article.objects.create(
+            title='Art Postulado A1', abstract='Abs',
+            thematic_line='Sistemas Inteligentes', author=self.author1,
+            status=ArticleStatus.POSTULADO,
+        )
+        self.art_aval_pres = Article.objects.create(
+            title='Art Aval Pres A1', abstract='Abs',
+            thematic_line='Sistemas de software', author=self.author1,
+            status=ArticleStatus.CON_AVAL_PRESENTACION,
+        )
+        self.art_coauthored = Article.objects.create(
+            title='Art Coautoría A2-A1', abstract='Abs',
+            thematic_line='Educación en informática', author=self.author2,
+            status=ArticleStatus.CON_AVAL_PUBLICACION,
+        )
+        ArticleCoAuthor.objects.create(
+            article=self.art_coauthored,
+            first_name='Sofía', last_name='Autora',
+            email=self.author1.email, university='Uni Test',
+        )
+
+        # Artículo exclusivo de author2 (RECHAZADO) -> author1 NO debe verlo en sus métricas
+        self.art_rejected_other = Article.objects.create(
+            title='Art Rechazado A2', abstract='Abs',
+            thematic_line='Sistemas Inteligentes', author=self.author2,
+            status=ArticleStatus.RECHAZADO,
+        )
+
+        # Artículo deshabilitado -> no debe contarse en ningún dashboard
+        Article.objects.create(
+            title='Art Deshabilitado', abstract='Abs',
+            thematic_line='Sistemas Inteligentes', author=self.author1,
+            status=ArticleStatus.POSTULADO, is_active=False,
+        )
+
+        # Revisiones:
+        # committee1: 2 asignadas, 2 completadas (sobre artículos de author1/coauthored)
+        ArticleReview.objects.create(
+            article=self.art_aval_pres, evaluator=self.committee1,
+            originality_score=5, relevance_score=5, technical_quality_score=5,
+            comments='Excelente', is_approved=True, presentation_endorsement=True,
+        )
+        ArticleReview.objects.create(
+            article=self.art_coauthored, evaluator=self.committee1,
+            originality_score=4, relevance_score=4, technical_quality_score=4,
+            comments='Muy bien', is_approved=True, publication_endorsement=True,
+        )
+        # committee2: 2 asignadas (1 completada en art_rejected_other, 1 pendiente en art_postulado)
+        ArticleReview.objects.create(
+            article=self.art_rejected_other, evaluator=self.committee2,
+            originality_score=2, relevance_score=2, technical_quality_score=2,
+            comments='Insuficiente', is_approved=False,
+        )
+        ArticleReview.objects.create(
+            article=self.art_postulado, evaluator=self.committee2,
+            is_approved=None,
+        )
+
+        # Fechas límite y agenda
+        now = timezone.now()
+        ConferenceDeadline.objects.create(
+            submissions_deadline=now + timedelta(days=3),
+            reviews_deadline=now + timedelta(days=6),
+            corrections_deadline=now + timedelta(days=9),
+            final_deadline=now + timedelta(days=12),
+        )
+        ConferenceScheduleConfig.objects.create(
+            start_date=date(2026, 12, 7),
+            end_date=date(2026, 12, 11),
+            daily_start_time=time(8, 0),
+            daily_end_time=time(18, 0),
+            lunch_start_time=time(12, 0),
+            lunch_end_time=time(14, 0),
+            presentation_duration_minutes=45,
+            agenda_status=AgendaStatus.PUBLICADA,
+        )
+        room_a = Room.objects.create(name='Auditorio Central', capacity=100, is_active=True)
+        sess = AgendaSession.objects.create(
+            title='Sesión Software #1',
+            thematic_line='Sistemas de software',
+            room=room_a,
+            date=date(2026, 12, 7),
+            start_time=time(8, 0),
+            end_time=time(10, 0),
+        )
+        AgendaSlot.objects.create(
+            session=sess,
+            article=self.art_aval_pres,
+            presenter='Sofía Autora',
+            start_time=time(8, 0),
+            end_time=time(8, 45),
+            order=1,
+        )
+
+    def test_admin_and_committee_dashboard_summary_kpis_and_four_charts(self):
+        token = RefreshToken.for_user(self.committee1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        res = self.client.get('/api/v1/dashboard/summary/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['role_view'], 'ADMIN_COMMITTEE')
+        self.assertEqual(res.data['active_role'], 'COMITE_CIENTIFICO')
+
+        kpis = res.data['kpis']
+        # 4 artículos activos: 1 POSTULADO, 1 CON_AVAL_PRESENTACION, 1 CON_AVAL_PUBLICACION, 1 RECHAZADO
+        self.assertEqual(kpis['total_articles'], 4)
+        # Evaluados: 2 aceptados (CON_AVAL_PRESENTACION, CON_AVAL_PUBLICACION) y 1 rechazado = 3 -> 66.7%
+        self.assertEqual(kpis['evaluated_articles'], 3)
+        self.assertEqual(kpis['accepted_articles'], 2)
+        self.assertEqual(kpis['rejected_articles'], 1)
+        self.assertAlmostEqual(kpis['acceptance_rate'], 66.7, places=1)
+        # Revisiones: 3 completadas de 4 asignadas
+        self.assertEqual(kpis['completed_reviews'], 3)
+        self.assertEqual(kpis['assigned_reviews'], 4)
+        # Artículos con aval: 1 presentación + 1 publicación = 2
+        self.assertEqual(kpis['endorsed_articles'], 2)
+        self.assertEqual(kpis['presentation_endorsed_articles'], 1)
+        self.assertEqual(kpis['publication_endorsed_articles'], 1)
+        # Jurados activos del comité: 2
+        self.assertEqual(kpis['active_committee_members'], 2)
+
+        charts = res.data['charts']
+        # Gráfico 1: por estado
+        status_map = {item['status']: item['count'] for item in charts['articles_by_status']}
+        self.assertEqual(status_map['POSTULADO'], 1)
+        self.assertEqual(status_map['CON_AVAL_PRESENTACION'], 1)
+        self.assertEqual(status_map['CON_AVAL_PUBLICACION'], 1)
+        self.assertEqual(status_map['RECHAZADO'], 1)
+        self.assertEqual(status_map['EN_REVISION'], 0)
+
+        # Gráfico 2: por línea temática
+        theme_map = {item['thematic_line']: item['count'] for item in charts['articles_by_thematic_line']}
+        self.assertEqual(theme_map['Sistemas Inteligentes'], 2)
+        self.assertEqual(theme_map['Sistemas de software'], 1)
+        self.assertEqual(theme_map['Educación en informática'], 1)
+
+        # Gráfico 3: carga de evaluaciones por miembro del comité (sobre máx 3)
+        workload_by_user = {w['username']: w for w in charts['committee_workload']}
+        self.assertEqual(workload_by_user['jurado_d1']['assigned'], 2)
+        self.assertEqual(workload_by_user['jurado_d1']['completed'], 2)
+        self.assertEqual(workload_by_user['jurado_d1']['max_limit'], 3)
+        self.assertEqual(workload_by_user['jurado_d2']['assigned'], 2)
+        self.assertEqual(workload_by_user['jurado_d2']['completed'], 1)
+
+        # Gráfico 4: ponencias programadas por sala y día
+        agenda_chart = charts['agenda_presentations']
+        self.assertEqual(agenda_chart['total_scheduled'], 1)
+        self.assertEqual(agenda_chart['by_room'][0]['room'], 'Auditorio Central')
+        self.assertEqual(agenda_chart['by_room'][0]['count'], 1)
+
+        # Fechas límite también presentes en vista Admin/Comité para la tira compacta
+        self.assertIn('deadlines', res.data)
+        self.assertTrue(res.data['deadlines']['has_deadlines'])
+
+        # Si dos jurados comparten exactamente el mismo nombre y apellido, se diferencian con (@username)
+        dup_juror = User.objects.create_user(
+            username='elena_dup', email='elena_dup@test.com',
+            first_name='Elena', last_name='Jurado', password='Password123!'
+        )
+        dup_juror.roles.add(self.role_committee)
+        res_dup = self.client.get('/api/v1/dashboard/summary/')
+        workload_names = {w['username']: w['name'] for w in res_dup.data['charts']['committee_workload']}
+        self.assertEqual(workload_names['jurado_d1'], 'Elena Jurado (@jurado_d1)')
+        self.assertEqual(workload_names['elena_dup'], 'Elena Jurado (@elena_dup)')
+
+    def test_author_dashboard_filters_strictly_and_hides_evaluator_identity(self):
+        import json
+        token = RefreshToken.for_user(self.author1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # Incluso si un Autor intenta pedir ?role=ADMINISTRADOR, el servidor mantiene vista AUTOR
+        res = self.client.get('/api/v1/dashboard/summary/?role=ADMINISTRADOR')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['role_view'], 'AUTOR')
+        self.assertEqual(res.data['active_role'], 'AUTOR')
+
+        kpis = res.data['kpis']
+        # author1 tiene 3 artículos activos (2 propios + 1 como coautora); no incluye el rechazado de author2
+        self.assertEqual(kpis['total_articles'], 3)
+        self.assertEqual(kpis['endorsed_articles'], 2)
+        self.assertEqual(kpis['reviews_received'], 2)
+
+        status_map = {item['status']: item['count'] for item in res.data['charts']['articles_by_status']}
+        self.assertEqual(status_map['POSTULADO'], 1)
+        self.assertEqual(status_map['CON_AVAL_PRESENTACION'], 1)
+        self.assertEqual(status_map['CON_AVAL_PUBLICACION'], 1)
+        self.assertEqual(status_map['RECHAZADO'], 0)
+
+        # Verificar fechas límite vigentes
+        deadlines = res.data['deadlines']
+        self.assertTrue(deadlines['has_deadlines'])
+        self.assertIsNotNone(deadlines['submissions_deadline'])
+        self.assertIsNotNone(deadlines['corrections_deadline'])
+        self.assertIsNotNone(deadlines['final_deadline'])
+        self.assertEqual(deadlines['conference_start_date'], '2026-12-07')
+        self.assertEqual(deadlines['conference_end_date'], '2026-12-11')
+
+        # Garantizar que ningún nombre ni username de jurado aparezca en la respuesta del Autor
+        serialized_payload = json.dumps(res.data)
+        self.assertNotIn('jurado_d1', serialized_payload)
+        self.assertNotIn('jurado_d2', serialized_payload)
+        self.assertNotIn('Elena Jurado', serialized_payload)
+        self.assertNotIn('Roberto Evaluador', serialized_payload)
+        self.assertNotIn('committee_workload', res.data['charts'])
+
+    def test_multi_role_user_switches_dashboard_by_active_role(self):
+        # committee1 también tiene el rol de Autor
+        self.committee1.roles.add(self.role_author)
+        token = RefreshToken.for_user(self.committee1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # Como Comité Científico
+        res_comm = self.client.get('/api/v1/dashboard/summary/?role=Miembro Comité Científico')
+        self.assertEqual(res_comm.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_comm.data['role_view'], 'ADMIN_COMMITTEE')
+
+        # Como Autor (vía header X-Active-Role)
+        res_auth = self.client.get('/api/v1/dashboard/summary/', HTTP_X_ACTIVE_ROLE='Autor')
+        self.assertEqual(res_auth.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_auth.data['role_view'], 'AUTOR')
+        self.assertEqual(res_auth.data['kpis']['total_articles'], 0)
+

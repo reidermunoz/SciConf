@@ -8,6 +8,8 @@ import DisableArticleModal from '../../components/articles/DisableArticleModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
+import { TableSkeleton } from '../../components/ui/Skeletons';
+import UserAvatar from '../../components/ui/UserAvatar';
 
 const ARTICLE_STATUS_OPTIONS = [
     { value: 'POSTULADO', label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -276,10 +278,10 @@ export default function Articles() {
             </div>
 
             {/* Tabla de Artículos */}
-            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-gray-600">
-                        <thead className="border-b bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                    <table className="w-full text-left text-sm text-slate-600">
+                        <thead className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600">
                             <tr>
                                 <th className="px-6 py-3.5">Título</th>
                                 <th className="px-6 py-3.5">Línea Temática</th>
@@ -288,22 +290,18 @@ export default function Articles() {
                                 <th className="px-6 py-3.5 text-right">Acciones</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-200">
+                        <tbody className="divide-y divide-slate-200/80 transition-opacity duration-200">
                             {loading ? (
-                                <tr>
-                                    <td colSpan="5" className="py-10 text-center text-gray-500">
-                                        Cargando artículos...
-                                    </td>
-                                </tr>
+                                <TableSkeleton rows={5} variant="articles" />
                             ) : articles.length === 0 ? (
                                 <tr>
-                                    <td colSpan="5" className="py-10 text-center text-gray-500">
+                                    <td colSpan="5" className="py-10 text-center text-slate-500">
                                         No se encontraron artículos con los criterios seleccionados.
                                     </td>
                                 </tr>
                             ) : (
                                 articles.map((article) => (
-                                    <tr key={article.id} className="hover:bg-gray-50/75 transition">
+                                    <tr key={article.id} className="hover:bg-slate-50/80 transition">
                                         
                                         {/* Título */}
                                         <td className="px-6 py-4">
@@ -324,8 +322,22 @@ export default function Articles() {
                                         
                                         {/* Autor */}
                                         <td className="px-6 py-4 whitespace-nowrap">
-                                            <p className="font-medium text-gray-800">{article.author_name}</p>
-                                            <p className="text-xs text-gray-400">{article.author_email}</p>
+                                            <div className="flex items-center gap-2.5">
+                                                <UserAvatar
+                                                    src={
+                                                        article.author === currentUser?.id
+                                                            ? currentUser?.avatar || article.author_avatar
+                                                            : article.author_avatar
+                                                    }
+                                                    name={article.author_name}
+                                                    size="sm"
+                                                    variant="brand"
+                                                />
+                                                <div>
+                                                    <p className="font-medium text-gray-800">{article.author_name}</p>
+                                                    <p className="text-xs text-gray-400">{article.author_email}</p>
+                                                </div>
+                                            </div>
                                         </td>
                                         
                                         {/* Estado real del ciclo de revisión */}

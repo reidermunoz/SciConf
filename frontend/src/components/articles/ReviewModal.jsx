@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { submitReviewEvaluation, endorsePresentation, endorsePublication } from '../../api/articleApi';
 import ConfirmActionModal from '../common/ConfirmActionModal';
+import UserAvatar from '../ui/UserAvatar';
 
 const STATUS_BADGE_MAP = {
     POSTULADO: { label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -422,9 +423,17 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                             return (
                                                 <div key={peer.id} className="rounded-lg border border-gray-200 bg-white p-3 text-xs">
                                                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                                        <span className="font-semibold text-gray-800">
-                                                            {peer.evaluator_name}
-                                                        </span>
+                                                        <div className="flex items-center gap-2">
+                                                            <UserAvatar
+                                                                src={peer.evaluator_avatar}
+                                                                name={peer.evaluator_name}
+                                                                size="xs"
+                                                                variant="brand"
+                                                            />
+                                                            <span className="font-semibold text-gray-800">
+                                                                {peer.evaluator_name}
+                                                            </span>
+                                                        </div>
                                                         <div className="flex items-center gap-2">
                                                             {peerAvg && (
                                                                 <span className="rounded bg-gray-100 px-2 py-0.5 font-medium text-gray-700">

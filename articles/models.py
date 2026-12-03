@@ -220,3 +220,119 @@ class ConferenceDeadline(models.Model):
         verbose_name_plural = 'Fechas límite de la conferencia'
     def __str__(self):
         return "Fechas límite de SciConf"
+
+
+class AgendaStatus(models.TextChoices):
+    BORRADOR = 'BORRADOR', 'Borrador'
+    PUBLICADA = 'PUBLICADA', 'Publicada'
+
+
+class ConferenceScheduleConfig(models.Model):
+    """Configuración general del horario, fechas y estado de la agenda de la conferencia."""
+    start_date = models.DateField(verbose_name='Fecha de inicio de la conferencia')
+    end_date = models.DateField(verbose_name='Fecha de fin de la conferencia')
+    daily_start_time = models.TimeField(default='08:00', verbose_name='Hora de inicio de jornada diaria')
+    daily_end_time = models.TimeField(default='18:00', verbose_name='Hora de fin de jornada diaria')
+    lunch_start_time = models.TimeField(default='12:00', verbose_name='Hora de inicio de almuerzo')
+    lunch_end_time = models.TimeField(default='14:00', verbose_name='Hora de fin de almuerzo')
+    presentation_duration_minutes = models.PositiveIntegerField(
+        default=45,
+        verbose_name='Duración estándar de cada ponencia (minutos)'
+    )
+    agenda_status = models.CharField(
+        max_length=20,
+        choices=AgendaStatus.choices,
+        default=AgendaStatus.BORRADOR,
+        verbose_name='Estado de la agenda'
+    )
+    published_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Fecha de publicación de la agenda'
+    )
+
+    class Meta:
+        verbose_name = 'Configuración de agenda de la conferencia'
+        verbose_name_plural = 'Configuraciones de agenda de la conferencia'
+
+    def __str__(self):
+        return f"Agenda SciConf ({self.start_date} a {self.end_date}) - {self.agenda_status}"
+
+
+class Room(models.Model):
+    """Sala disponible para sesiones en paralelo durante la conferencia."""
+    name = models.CharField(max_length=120, unique=True, verbose_name='Nombre de la sala')
+    capacity = models.PositiveIntegerField(default=50, verbose_name='Capacidad')
+    is_active = models.BooleanField(default=True, verbose_name='Sala activa')
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'Sala'
+        verbose_name_plural = 'Salas'
+
+    def __str__(self):
+        return f"{self.name} (Cap. {self.capacity})"
+
+
+class AgendaSession(models.Model):
+    """Sesión temática en una sala, fecha y rango horario específico."""
+    title = models.CharField(max_length=200, verbose_name='Título de la sesión')
+    thematic_line = models.CharField(
+        max_length=50,
+        choices=ThematicLine.choices,
+        verbose_name='Línea temática'
+    )
+    room = models.ForeignKey(
+        Room,
+        on_delete=models.CASCADE,
+        related_name='sessions',
+        verbose_name='Sala'
+    )
+    date = models.DateField(verbose_name='Fecha de la sesión')
+    start_time = models.TimeField(verbose_name='Hora de inicio')
+    end_time = models.TimeField(verbose_name='Hora de fin')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['date', 'start_time', 'room__name']
+        verbose_name = 'Sesión de agenda'
+        verbose_name_plural = 'Sesiones de agenda'
+
+    def __str__(self):
+        return f"{self.title} ({self.thematic_line}) - {self.room.name} [{self.date} {self.start_time}-{self.end_time}]"
+
+
+class AgendaSlot(models.Model):
+    """Bloque de presentación de un artículo dentro de una sesión temática."""
+    session = models.ForeignKey(
+        AgendaSession,
+        on_delete=models.CASCADE,
+        related_name='slots',
+        verbose_name='Sesión'
+    )
+    article = models.OneToOneField(
+        Article,
+        on_delete=models.CASCADE,
+        related_name='agenda_slot',
+        verbose_name='Artículo'
+    )
+    presenter = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        verbose_name='Ponente'
+    )
+    start_time = models.TimeField(verbose_name='Hora de inicio')
+    end_time = models.TimeField(verbose_name='Hora de fin')
+    order = models.PositiveSmallIntegerField(default=1, verbose_name='Orden en la sesión')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['session__date', 'start_time', 'order']
+        verbose_name = 'Ponencia programada'
+        verbose_name_plural = 'Ponencias programadas'
+
+    def __str__(self):
+        return f"{self.article.title} ({self.start_time} - {self.end_time})"

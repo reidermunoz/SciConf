@@ -1,7 +1,12 @@
 from rest_framework import serializers
-from .models import Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline
+from .models import (
+    Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot
+)
+from .services import validate_session_rules, validate_slot_rules, times_overlap
 from django.contrib.auth import get_user_model
 from users.permissions import has_role, ADMIN, COMMITTEE_ROLES
+from users.serializers import resolve_user_avatar_url
 
 User = get_user_model()
 
@@ -23,6 +28,7 @@ class ArticleVersionSerializer(serializers.ModelSerializer):
 
 class ArticleReviewSerializer(serializers.ModelSerializer):
     evaluator_name = serializers.SerializerMethodField()
+    evaluator_avatar = serializers.SerializerMethodField()
     article_title = serializers.CharField(source='article.title', read_only=True)
     article_status = serializers.CharField(source='article.status', read_only=True)
     article_thematic_line = serializers.CharField(source='article.thematic_line', read_only=True)
@@ -39,7 +45,7 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'article', 'article_title', 'article_status', 'article_thematic_line',
             'article_abstract', 'article_keywords', 'article_versions',
-            'evaluator', 'evaluator_name',
+            'evaluator', 'evaluator_name', 'evaluator_avatar',
             'originality_score', 'relevance_score', 'technical_quality_score',
             'comments', 'is_approved', 'reviewed_at',
             'presentation_endorsement', 'presentation_decision', 'presentation_endorsed_at',
@@ -54,6 +60,12 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
 
     def get_evaluator_name(self, obj):
         return obj.evaluator.get_full_name() or obj.evaluator.username
+
+    def get_evaluator_avatar(self, obj):
+        return resolve_user_avatar_url(
+            getattr(obj.evaluator, 'avatar', None),
+            request=self.context.get('request'),
+        )
 
     def get_presentation_endorsements_count(self, obj):
         return sum(1 for r in obj.article.reviews.all() if r.presentation_endorsement)
@@ -83,6 +95,10 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
             {
                 'id': r.id,
                 'evaluator_name': r.evaluator.get_full_name() or r.evaluator.username,
+                'evaluator_avatar': resolve_user_avatar_url(
+                    getattr(r.evaluator, 'avatar', None),
+                    request=request,
+                ),
                 'originality_score': r.originality_score,
                 'relevance_score': r.relevance_score,
                 'technical_quality_score': r.technical_quality_score,
@@ -108,6 +124,7 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
             if not is_admin and not is_committee:
                 data.pop('evaluator', None)
                 data['evaluator_name'] = None
+                data['evaluator_avatar'] = None
             # Si es Comité (no Admin) y es jurado del artículo sin haber votado, oculta evaluaciones de pares
             elif not is_admin and instance.evaluator_id != user.id:
                 own_pending = any(
@@ -135,6 +152,7 @@ class ArticleSerializer(serializers.ModelSerializer):
     author_name = serializers.SerializerMethodField()
     author_email = serializers.EmailField(source='author.email', read_only=True)
     author_institution = serializers.CharField(source='author.institution', read_only=True)
+    author_avatar = serializers.SerializerMethodField()
     versions = ArticleVersionSerializer(many=True, read_only=True)
     coauthors = ArticleCoAuthorSerializer(many=True, read_only=True)
     reviews = ArticleReviewSerializer(many=True, read_only=True)
@@ -143,14 +161,173 @@ class ArticleSerializer(serializers.ModelSerializer):
         model = Article
         fields = [
             'id', 'title', 'abstract', 'keywords', 'thematic_line',
-            'author', 'author_name', 'author_email', 'author_institution',
+            'author', 'author_name', 'author_email', 'author_institution', 'author_avatar',
             'status', 'is_active', 'deactivation_reason', 'created_at', 'updated_at',
             'versions', 'coauthors', 'reviews'
         ]
         read_only_fields = [
-            'author', 'author_name', 'author_email', 'author_institution', 'status',
+            'author', 'author_name', 'author_email', 'author_institution', 'author_avatar', 'status',
             'is_active', 'deactivation_reason', 'created_at', 'updated_at'
         ]
         
     def get_author_name(self, obj):
         return obj.author.get_full_name() or obj.author.username
+
+    def get_author_avatar(self, obj):
+        return resolve_user_avatar_url(
+            getattr(obj.author, 'avatar', None),
+            request=self.context.get('request'),
+        )
+
+
+class ConferenceScheduleConfigSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConferenceScheduleConfig
+        fields = [
+            'id', 'start_date', 'end_date',
+            'daily_start_time', 'daily_end_time',
+            'lunch_start_time', 'lunch_end_time',
+            'presentation_duration_minutes',
+            'agenda_status', 'published_at',
+        ]
+        read_only_fields = ['published_at']
+
+    def validate(self, attrs):
+        start_date = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        end_date = attrs.get('end_date', getattr(self.instance, 'end_date', None))
+        daily_start = attrs.get('daily_start_time', getattr(self.instance, 'daily_start_time', None))
+        daily_end = attrs.get('daily_end_time', getattr(self.instance, 'daily_end_time', None))
+        lunch_start = attrs.get('lunch_start_time', getattr(self.instance, 'lunch_start_time', None))
+        lunch_end = attrs.get('lunch_end_time', getattr(self.instance, 'lunch_end_time', None))
+        duration = attrs.get(
+            'presentation_duration_minutes',
+            getattr(self.instance, 'presentation_duration_minutes', 45)
+        )
+
+        if start_date and end_date and start_date > end_date:
+            raise serializers.ValidationError({
+                'end_date': 'La fecha de finalización debe ser igual o posterior a la fecha de inicio.'
+            })
+        if daily_start and daily_end and daily_start >= daily_end:
+            raise serializers.ValidationError({
+                'daily_end_time': 'La hora de fin de la jornada diaria debe ser posterior a la hora de inicio.'
+            })
+        if lunch_start and lunch_end and lunch_start >= lunch_end:
+            raise serializers.ValidationError({
+                'lunch_end_time': 'La hora de fin de almuerzo debe ser posterior a la hora de inicio.'
+            })
+        if daily_start and daily_end and lunch_start and lunch_end:
+            if lunch_start < daily_start or lunch_end > daily_end:
+                raise serializers.ValidationError({
+                    'lunch_start_time': 'El horario de almuerzo debe estar dentro de la jornada diaria.'
+                })
+        if duration is not None and (int(duration) < 10 or int(duration) > 240):
+            raise serializers.ValidationError({
+                'presentation_duration_minutes': 'La duración de cada ponencia debe estar entre 10 y 240 minutos.'
+            })
+        return attrs
+
+
+class RoomSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Room
+        fields = ['id', 'name', 'capacity', 'is_active']
+
+    def validate_capacity(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('La capacidad de la sala debe ser mayor que cero.')
+        return value
+
+
+class AgendaSlotSerializer(serializers.ModelSerializer):
+    article_title = serializers.CharField(source='article.title', read_only=True)
+    article_thematic_line = serializers.CharField(source='article.thematic_line', read_only=True)
+    article_status = serializers.CharField(source='article.status', read_only=True)
+    author_id = serializers.IntegerField(source='article.author_id', read_only=True)
+    author_name = serializers.SerializerMethodField()
+    author_email = serializers.EmailField(source='article.author.email', read_only=True)
+    author_avatar = serializers.SerializerMethodField()
+    coauthors = ArticleCoAuthorSerializer(source='article.coauthors', many=True, read_only=True)
+    session_title = serializers.CharField(source='session.title', read_only=True)
+    session_date = serializers.DateField(source='session.date', read_only=True)
+    room_id = serializers.IntegerField(source='session.room_id', read_only=True)
+    room_name = serializers.CharField(source='session.room.name', read_only=True)
+
+    class Meta:
+        model = AgendaSlot
+        fields = [
+            'id', 'session', 'session_title', 'session_date',
+            'room_id', 'room_name',
+            'article', 'article_title', 'article_thematic_line', 'article_status',
+            'author_id', 'author_name', 'author_email', 'author_avatar', 'coauthors',
+            'presenter', 'start_time', 'end_time', 'order',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_author_name(self, obj):
+        return obj.article.author.get_full_name() or obj.article.author.username
+
+    def get_author_avatar(self, obj):
+        return resolve_user_avatar_url(
+            getattr(obj.article.author, 'avatar', None),
+            request=self.context.get('request'),
+        )
+
+    def validate(self, attrs):
+        session = attrs.get('session', getattr(self.instance, 'session', None))
+        article = attrs.get('article', getattr(self.instance, 'article', None))
+        start_time = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end_time = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        presenter = attrs.get('presenter', getattr(self.instance, 'presenter', ''))
+
+        if not presenter and article:
+            presenter = article.author.get_full_name() or article.author.username
+            attrs['presenter'] = presenter
+
+        ok, err_msg = validate_slot_rules(
+            session=session,
+            article=article,
+            start_time=start_time,
+            end_time=end_time,
+            presenter=presenter,
+            instance=self.instance,
+        )
+        if not ok:
+            raise serializers.ValidationError({'error': err_msg})
+        return attrs
+
+
+class AgendaSessionSerializer(serializers.ModelSerializer):
+    room_name = serializers.CharField(source='room.name', read_only=True)
+    room_capacity = serializers.IntegerField(source='room.capacity', read_only=True)
+    slots = AgendaSlotSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AgendaSession
+        fields = [
+            'id', 'title', 'thematic_line',
+            'room', 'room_name', 'room_capacity',
+            'date', 'start_time', 'end_time',
+            'slots', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def validate(self, attrs):
+        room = attrs.get('room', getattr(self.instance, 'room', None))
+        session_date = attrs.get('date', getattr(self.instance, 'date', None))
+        start_time = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end_time = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        thematic_line = attrs.get('thematic_line', getattr(self.instance, 'thematic_line', None))
+
+        ok, err_msg = validate_session_rules(
+            room=room,
+            session_date=session_date,
+            start_time=start_time,
+            end_time=end_time,
+            thematic_line=thematic_line,
+            instance=self.instance,
+        )
+        if not ok:
+            raise serializers.ValidationError({'error': err_msg})
+        return attrs

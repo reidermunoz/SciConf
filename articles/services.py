@@ -1,10 +1,15 @@
 import random
+from datetime import datetime, date, time, timedelta
 from django.core.mail import send_mail
 from django.utils import timezone
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.db.models import Count, Q
-from .models import Article, ArticleStatus, ArticleReview, ConferenceDeadline
+from users.serializers import resolve_user_avatar_url
+from .models import (
+    Article, ArticleStatus, ThematicLine, ArticleReview, ConferenceDeadline,
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus
+)
 
 User = get_user_model()
 
@@ -182,7 +187,7 @@ def _notify_assigned_evaluators(article, evaluator_ids):
         )
 
 
-def suggest_evaluators_for_article(article, current_user=None):
+def suggest_evaluators_for_article(article, current_user=None, request=None):
     """
     Retorna los miembros activos del comité científico con su carga actual (X / 3),
     afinidad temática, conflicto de interés (autor/coautor) y estado de evaluación.
@@ -221,6 +226,7 @@ def suggest_evaluators_for_article(article, current_user=None):
             'username': member.username,
             'full_name': member.get_full_name() or member.username,
             'email': member.email,
+            'avatar': resolve_user_avatar_url(getattr(member, 'avatar', None), request=request),
             'thematic_reviews_count': member.thematic_reviews_count,
             'total_assigned_count': member.total_assigned_count,
             'is_current_user': bool(current_user and member.id == current_user.id),
@@ -326,3 +332,1038 @@ def check_and_update_endorsements(article):
             article.save(update_fields=['status'])
             return True, "Artículo cuenta con aval para publicación."
     return False, "Aún no se alcanzan los avales necesarios."
+
+
+# =====================================================================
+# MÓDULO DE AGENDA DE LA CONFERENCIA
+# =====================================================================
+
+ELIGIBLE_AGENDA_STATUSES = [
+    ArticleStatus.CON_AVAL_PRESENTACION,
+    ArticleStatus.FINAL_ENTREGADO,
+    ArticleStatus.CON_AVAL_PUBLICACION,
+]
+
+
+def get_or_create_schedule_config():
+    """Obtiene o inicializa una configuración por defecto (lunes a viernes próximos)."""
+    config = ConferenceScheduleConfig.objects.first()
+    if config:
+        return config
+    today = timezone.localdate()
+    days_until_monday = (7 - today.weekday()) % 7 or 7
+    next_monday = today + timedelta(days=days_until_monday)
+    next_friday = next_monday + timedelta(days=4)
+    return ConferenceScheduleConfig.objects.create(
+        start_date=next_monday,
+        end_date=next_friday,
+        daily_start_time=time(8, 0),
+        daily_end_time=time(18, 0),
+        lunch_start_time=time(12, 0),
+        lunch_end_time=time(14, 0),
+        presentation_duration_minutes=45,
+        agenda_status=AgendaStatus.BORRADOR,
+    )
+
+
+def times_overlap(start_a, end_a, start_b, end_b):
+    """Determina si dos intervalos [start_a, end_a) y [start_b, end_b) se cruzan."""
+    return start_a < end_b and end_a > start_b
+
+
+def get_article_participant_tokens(article, presenter_name=''):
+    """
+    Construye el conjunto de identificadores normalizados (correos y nombres)
+    del autor principal, coautores y ponente de un artículo para detectar cruces entre salas.
+    """
+    tokens = set()
+    if article.author_id:
+        tokens.add(f"user_id:{article.author_id}")
+        author_email = (article.author.email or '').strip().lower()
+        if author_email:
+            tokens.add(f"email:{author_email}")
+        author_full = (article.author.get_full_name() or article.author.username or '').strip().lower()
+        if author_full:
+            tokens.add(f"name:{author_full}")
+
+    for co in article.coauthors.all():
+        co_email = (co.email or '').strip().lower()
+        if co_email:
+            tokens.add(f"email:{co_email}")
+        co_full = f"{co.first_name} {co.last_name}".strip().lower()
+        if co_full:
+            tokens.add(f"name:{co_full}")
+
+    pres_clean = (presenter_name or '').strip().lower()
+    if pres_clean:
+        tokens.add(f"name:{pres_clean}")
+
+    return tokens
+
+
+def validate_session_rules(room, session_date, start_time, end_time, thematic_line=None, instance=None):
+    """
+    Valida una sesión temática frente a la configuración de la conferencia,
+    horario diario, bloque de almuerzo, cruces de sala y coherencia con sus ponencias.
+    Retorna (is_valid, error_message).
+    """
+    if start_time >= end_time:
+        return False, "La hora de inicio de la sesión debe ser anterior a la hora de finalización."
+
+    if room and not room.is_active:
+        return False, f"La sala '{room.name}' se encuentra inactiva."
+
+    config = ConferenceScheduleConfig.objects.first()
+    if config:
+        if session_date < config.start_date or session_date > config.end_date:
+            return (
+                False,
+                f"La fecha de la sesión ({session_date}) está fuera del rango de la conferencia "
+                f"({config.start_date} a {config.end_date})."
+            )
+        if start_time < config.daily_start_time or end_time > config.daily_end_time:
+            return (
+                False,
+                f"El horario de la sesión ({start_time.strftime('%H:%M')} - {end_time.strftime('%H:%M')}) "
+                f"está fuera de la jornada diaria permitida "
+                f"({config.daily_start_time.strftime('%H:%M')} - {config.daily_end_time.strftime('%H:%M')})."
+            )
+        if times_overlap(start_time, end_time, config.lunch_start_time, config.lunch_end_time):
+            return (
+                False,
+                f"La sesión no puede cruzarse con el horario de almuerzo "
+                f"({config.lunch_start_time.strftime('%H:%M')} - {config.lunch_end_time.strftime('%H:%M')})."
+            )
+
+    # Validar que no exista cruce de horario en la misma sala y fecha
+    overlapping_sessions = AgendaSession.objects.filter(room=room, date=session_date)
+    if instance and instance.pk:
+        overlapping_sessions = overlapping_sessions.exclude(pk=instance.pk)
+    for other in overlapping_sessions:
+        if times_overlap(start_time, end_time, other.start_time, other.end_time):
+            return (
+                False,
+                f"Cruce de horario en la sala '{room.name}': ya existe la sesión '{other.title}' "
+                f"de {other.start_time.strftime('%H:%M')} a {other.end_time.strftime('%H:%M')}."
+            )
+
+    # Si se edita una sesión que ya tiene ponencias asignadas:
+    if instance and instance.pk:
+        existing_slots = list(instance.slots.select_related('article').all())
+        for slot in existing_slots:
+            if thematic_line and slot.article.thematic_line != thematic_line:
+                return (
+                    False,
+                    f"No se puede cambiar la línea temática a '{thematic_line}' porque la sesión "
+                    f"ya contiene el artículo '{slot.article.title}' de '{slot.article.thematic_line}'."
+                )
+            if slot.start_time < start_time or slot.end_time > end_time:
+                return (
+                    False,
+                    f"El nuevo rango de la sesión dejaría por fuera la ponencia '{slot.article.title}' "
+                    f"({slot.start_time.strftime('%H:%M')} - {slot.end_time.strftime('%H:%M')})."
+                )
+            # Si cambia de fecha, validar que los ponentes/autores no tengan cruce en la nueva fecha
+            if session_date != instance.date:
+                ok, err = validate_slot_rules(
+                    session=instance,
+                    article=slot.article,
+                    start_time=slot.start_time,
+                    end_time=slot.end_time,
+                    presenter=slot.presenter,
+                    instance=slot,
+                    override_date=session_date,
+                )
+                if not ok:
+                    return False, err
+
+    return True, None
+
+
+def validate_slot_rules(session, article, start_time, end_time, presenter='', instance=None, override_date=None):
+    """
+    Valida la asignación de una ponencia (AgendaSlot):
+    - Estado elegible del artículo y artículo habilitado (is_active=True)
+    - Coincidencia de línea temática con la sesión
+    - Horario dentro de la sesión, dentro de la jornada diaria y fuera del almuerzo
+    - Sin cruce de horario en la misma sala/sesión
+    - Sin cruce de horario para el ponente, autor o coautores en otra sala a la misma hora
+    """
+    if start_time >= end_time:
+        return False, "La hora de inicio de la ponencia debe ser anterior a la hora de finalización."
+
+    if not article.is_active:
+        return False, "No se puede programar un artículo que ha sido deshabilitado."
+
+    if article.status not in ELIGIBLE_AGENDA_STATUSES:
+        return (
+            False,
+            f"El artículo '{article.title}' no cuenta con un estado elegible para la agenda "
+            f"(requiere Con aval para presentación, Versión final entregada o Con aval para publicación)."
+        )
+
+    if article.thematic_line != session.thematic_line:
+        return (
+            False,
+            f"La línea temática del artículo ('{article.thematic_line}') no coincide con la de la sesión "
+            f"('{session.thematic_line}'). Cada sesión debe agrupar ponencias de una sola línea temática."
+        )
+
+    # Validar que el artículo no esté programado en otro slot distinto
+    existing_for_article = AgendaSlot.objects.filter(article=article)
+    if instance and instance.pk:
+        existing_for_article = existing_for_article.exclude(pk=instance.pk)
+    if existing_for_article.exists():
+        return False, f"El artículo '{article.title}' ya se encuentra programado en la agenda."
+
+    if start_time < session.start_time or end_time > session.end_time:
+        return (
+            False,
+            f"El horario de la ponencia ({start_time.strftime('%H:%M')} - {end_time.strftime('%H:%M')}) "
+            f"debe estar dentro del horario de la sesión "
+            f"({session.start_time.strftime('%H:%M')} - {session.end_time.strftime('%H:%M')})."
+        )
+
+    target_date = override_date or session.date
+    config = ConferenceScheduleConfig.objects.first()
+    if config:
+        if target_date < config.start_date or target_date > config.end_date:
+            return (
+                False,
+                f"La fecha ({target_date}) está fuera del rango configurado para la conferencia."
+            )
+        if start_time < config.daily_start_time or end_time > config.daily_end_time:
+            return (
+                False,
+                f"La ponencia ({start_time.strftime('%H:%M')} - {end_time.strftime('%H:%M')}) "
+                f"está fuera de la jornada diaria "
+                f"({config.daily_start_time.strftime('%H:%M')} - {config.daily_end_time.strftime('%H:%M')})."
+            )
+        if times_overlap(start_time, end_time, config.lunch_start_time, config.lunch_end_time):
+            return (
+                False,
+                f"No se pueden programar bloques durante el horario de almuerzo "
+                f"({config.lunch_start_time.strftime('%H:%M')} - {config.lunch_end_time.strftime('%H:%M')})."
+            )
+
+    # Validar cruces de horario en la misma sala en la misma fecha
+    same_room_slots = AgendaSlot.objects.select_related('session', 'article').filter(
+        session__room=session.room,
+        session__date=target_date,
+    )
+    if instance and instance.pk:
+        same_room_slots = same_room_slots.exclude(pk=instance.pk)
+    for other_slot in same_room_slots:
+        if times_overlap(start_time, end_time, other_slot.start_time, other_slot.end_time):
+            return (
+                False,
+                f"Cruce de horario en la sala '{session.room.name}': se solapa con la ponencia "
+                f"'{other_slot.article.title}' ({other_slot.start_time.strftime('%H:%M')} - {other_slot.end_time.strftime('%H:%M')})."
+            )
+
+    # Validar que ningún ponente, autor o coautor esté programado en otra sala a la misma hora
+    target_tokens = get_article_participant_tokens(article, presenter_name=presenter)
+    same_day_slots = (
+        AgendaSlot.objects
+        .select_related('session__room', 'article__author')
+        .prefetch_related('article__coauthors')
+        .filter(session__date=target_date)
+    )
+    if instance and instance.pk:
+        same_day_slots = same_day_slots.exclude(pk=instance.pk)
+
+    for other_slot in same_day_slots:
+        if times_overlap(start_time, end_time, other_slot.start_time, other_slot.end_time):
+            other_tokens = get_article_participant_tokens(
+                other_slot.article,
+                presenter_name=other_slot.presenter
+            )
+            conflict = target_tokens.intersection(other_tokens)
+            if conflict:
+                return (
+                    False,
+                    f"Cruce de ponente/autor: un autor o ponente de '{article.title}' ya está programado "
+                    f"a la misma hora en la sala '{other_slot.session.room.name}' con el artículo "
+                    f"'{other_slot.article.title}' ({other_slot.start_time.strftime('%H:%M')} - {other_slot.end_time.strftime('%H:%M')})."
+                )
+
+    return True, None
+
+
+def _add_minutes(base_time, minutes):
+    dt = datetime.combine(date(2000, 1, 1), base_time) + timedelta(minutes=minutes)
+    return dt.time()
+
+
+def _build_daily_blocks(config):
+    """
+    Construye los bloques (start_time, end_time) disponibles en un día según la duración
+    de presentación, respetando la jornada diaria y saltando el horario de almuerzo.
+    Retorna dos listas de bloques: (morning_blocks, afternoon_blocks).
+    """
+    duration = max(10, int(config.presentation_duration_minutes or 45))
+    morning_blocks = []
+    afternoon_blocks = []
+
+    # Tramo antes del almuerzo
+    cursor = config.daily_start_time
+    morning_limit = min(config.lunch_start_time, config.daily_end_time)
+    while True:
+        next_time = _add_minutes(cursor, duration)
+        if next_time > morning_limit or next_time <= cursor:
+            break
+        if not times_overlap(cursor, next_time, config.lunch_start_time, config.lunch_end_time):
+            morning_blocks.append((cursor, next_time))
+        cursor = next_time
+
+    # Tramo después del almuerzo
+    cursor = max(config.lunch_end_time, config.daily_start_time)
+    while True:
+        next_time = _add_minutes(cursor, duration)
+        if next_time > config.daily_end_time or next_time <= cursor:
+            break
+        if not times_overlap(cursor, next_time, config.lunch_start_time, config.lunch_end_time):
+            afternoon_blocks.append((cursor, next_time))
+        cursor = next_time
+
+    return morning_blocks, afternoon_blocks
+
+
+def auto_generate_agenda():
+    """
+    Genera automáticamente una propuesta inicial de agenda en estado BORRADOR:
+    - Agrupa los artículos activos y elegibles por línea temática.
+    - Los distribuye en los días de la conferencia, salas activas y franjas disponibles
+      (mañana y tarde, sin cruzar el almuerzo), asegurando que cada sesión tenga una sola
+      línea temática y que ningún autor/ponente tenga cruces en salas paralelas.
+    """
+    config = get_or_create_schedule_config()
+    if config.start_date > config.end_date:
+        return False, "La fecha de inicio de la conferencia no puede ser posterior a la fecha de fin.", {}
+
+    active_rooms = list(Room.objects.filter(is_active=True).order_by('name'))
+    if not active_rooms:
+        # Si no hay salas creadas aún, crear 2 salas por defecto para facilitar la generación inicial
+        active_rooms = [
+            Room.objects.create(name='Auditorio Principal', capacity=120, is_active=True),
+            Room.objects.create(name='Sala Paralela B', capacity=60, is_active=True),
+        ]
+
+    morning_blocks, afternoon_blocks = _build_daily_blocks(config)
+    if not morning_blocks and not afternoon_blocks:
+        return (
+            False,
+            "Con la duración configurada y los horarios actuales no caben bloques de ponencia en la jornada.",
+            {}
+        )
+
+    eligible_articles = list(
+        Article.objects
+        .select_related('author')
+        .prefetch_related('coauthors')
+        .filter(is_active=True, status__in=ELIGIBLE_AGENDA_STATUSES)
+        .order_by('thematic_line', 'created_at')
+    )
+
+    if not eligible_articles:
+        return (
+            False,
+            "No hay artículos habilitados con aval de presentación o versión final para programar en la agenda.",
+            {}
+        )
+
+    # Agrupar artículos por línea temática
+    by_theme = {}
+    for art in eligible_articles:
+        by_theme.setdefault(art.thematic_line, []).append(art)
+
+    # Construir lista de días de la conferencia
+    days = []
+    curr_date = config.start_date
+    while curr_date <= config.end_date:
+        days.append(curr_date)
+        curr_date += timedelta(days=1)
+
+    # Construir segmentos candidatos: cada segmento es (date, period_label, room, blocks_list)
+    candidate_segments = []
+    for d in days:
+        for period_label, blocks in [('Mañana', morning_blocks), ('Tarde', afternoon_blocks)]:
+            if not blocks:
+                continue
+            for r in active_rooms:
+                candidate_segments.append({
+                    'date': d,
+                    'period': period_label,
+                    'room': r,
+                    'blocks': blocks,
+                })
+
+    scheduled_count = 0
+    sessions_created = 0
+
+    with transaction.atomic():
+        # Limpiar propuesta previa y pasar a BORRADOR
+        AgendaSlot.objects.all().delete()
+        AgendaSession.objects.all().delete()
+        config.agenda_status = AgendaStatus.BORRADOR
+        config.published_at = None
+        config.save(update_fields=['agenda_status', 'published_at'])
+
+        # Control de tokens de participantes ocupados por (date, start_time, end_time)
+        busy_participants = {}
+        theme_session_counter = {}
+
+        # Cola de líneas temáticas ordenadas por mayor cantidad de artículos
+        theme_queues = sorted(by_theme.items(), key=lambda item: -len(item[1]))
+        pending_by_theme = {theme: list(arts) for theme, arts in theme_queues}
+
+        for seg in candidate_segments:
+            # Elegir una línea temática que aún tenga artículos pendientes que puedan ubicarse en este segmento
+            remaining_themes = [t for t, arts in pending_by_theme.items() if arts]
+            if not remaining_themes:
+                break
+
+            # Priorizar la línea temática con más artículos pendientes
+            remaining_themes.sort(key=lambda t: -len(pending_by_theme[t]))
+
+            chosen_theme = None
+            assigned_in_segment = []
+
+            for theme in remaining_themes:
+                candidate_arts = pending_by_theme[theme]
+                temp_assigned = []
+                used_art_ids = set()
+
+                for blk_start, blk_end in seg['blocks']:
+                    time_key = (seg['date'], blk_start, blk_end)
+                    occupied_tokens = busy_participants.get(time_key, set())
+
+                    # Buscar el primer artículo de esta temática cuyo autor/coautores no estén ocupados a esta hora
+                    picked_art = None
+                    for art in candidate_arts:
+                        if art.id in used_art_ids:
+                            continue
+                        art_tokens = get_article_participant_tokens(
+                            art,
+                            presenter_name=art.author.get_full_name() or art.author.username
+                        )
+                        if not art_tokens.intersection(occupied_tokens):
+                            picked_art = art
+                            break
+
+                    if picked_art:
+                        temp_assigned.append((blk_start, blk_end, picked_art))
+                        used_art_ids.add(picked_art.id)
+
+                if temp_assigned:
+                    chosen_theme = theme
+                    assigned_in_segment = temp_assigned
+                    break
+
+            if not chosen_theme or not assigned_in_segment:
+                continue
+
+            theme_session_counter[chosen_theme] = theme_session_counter.get(chosen_theme, 0) + 1
+            seq_num = theme_session_counter[chosen_theme]
+            sess_start = assigned_in_segment[0][0]
+            sess_end = assigned_in_segment[-1][1]
+
+            session = AgendaSession.objects.create(
+                title=f"Sesión {chosen_theme} #{seq_num}",
+                thematic_line=chosen_theme,
+                room=seg['room'],
+                date=seg['date'],
+                start_time=sess_start,
+                end_time=sess_end,
+            )
+            sessions_created += 1
+
+            for idx, (blk_start, blk_end, art) in enumerate(assigned_in_segment, start=1):
+                presenter_name = art.author.get_full_name() or art.author.username
+                AgendaSlot.objects.create(
+                    session=session,
+                    article=art,
+                    presenter=presenter_name,
+                    start_time=blk_start,
+                    end_time=blk_end,
+                    order=idx,
+                )
+                scheduled_count += 1
+                pending_by_theme[chosen_theme].remove(art)
+
+                time_key = (seg['date'], blk_start, blk_end)
+                art_tokens = get_article_participant_tokens(art, presenter_name=presenter_name)
+                busy_participants.setdefault(time_key, set()).update(art_tokens)
+
+        unscheduled_count = sum(len(arts) for arts in pending_by_theme.values())
+
+    msg = (
+        f"Propuesta de agenda generada en BORRADOR: {scheduled_count} de {len(eligible_articles)} "
+        f"ponencias programadas en {sessions_created} sesión(es)."
+    )
+    if unscheduled_count > 0:
+        msg += f" ({unscheduled_count} artículo(s) quedaron pendientes por capacidad horaria o cruces de autor)."
+
+    return True, msg, {
+        'scheduled_count': scheduled_count,
+        'unscheduled_count': unscheduled_count,
+        'total_eligible': len(eligible_articles),
+        'sessions_created': sessions_created,
+    }
+
+
+def _collect_article_recipients(article):
+    """Retorna la lista de correos únicos del autor principal y coautores de un artículo."""
+    emails = set()
+    if article.author and article.author.email:
+        emails.add(article.author.email.strip())
+    for co in article.coauthors.all():
+        if co.email:
+            emails.add(co.email.strip())
+    return sorted(e for e in emails if e)
+
+
+def notify_slot_authors(slot, is_update=False):
+    """
+    Envía notificación por correo electrónico al autor y coautores de una ponencia
+    cuando la agenda se publica o cuando su horario/sala se modifica estando PUBLICADA.
+    Retorna la cantidad de correos enviados.
+    """
+    article = slot.article
+    session = slot.session
+    recipients = _collect_article_recipients(article)
+    if not recipients:
+        return 0
+
+    subject = (
+        f"Actualización de horario en Agenda SciConf: {article.title}"
+        if is_update
+        else f"Agenda Oficial Publicada - Programación de su ponencia en SciConf: {article.title}"
+    )
+    intro = (
+        "Se ha registrado una actualización en la programación de tu ponencia en la agenda oficial de SciConf:"
+        if is_update
+        else "La agenda oficial de la conferencia SciConf ha sido publicada. A continuación encontrarás los detalles de programación de tu ponencia:"
+    )
+
+    message = (
+        f"Estimado(a) autor(a),\n\n"
+        f"{intro}\n\n"
+        f"  • Artículo: {article.title}\n"
+        f"  • Línea temática: {article.thematic_line}\n"
+        f"  • Sesión: {session.title}\n"
+        f"  • Sala: {session.room.name}\n"
+        f"  • Fecha: {session.date.strftime('%d/%m/%Y')}\n"
+        f"  • Horario: {slot.start_time.strftime('%H:%M')} - {slot.end_time.strftime('%H:%M')}\n"
+        f"  • Ponente registrado: {slot.presenter or (article.author.get_full_name() or article.author.username)}\n\n"
+        f"Puedes consultar la agenda completa ingresando al módulo 'Agenda' en la plataforma SciConf.\n"
+    )
+
+    sent = 0
+    for email in recipients:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=None,
+            recipient_list=[email],
+            fail_silently=True,
+        )
+        sent += 1
+    return sent
+
+
+def notify_removed_slot_authors(article_title, thematic_line, recipients, old_details):
+    """Notifica a los autores cuando su ponencia es retirada o modificada de una agenda ya publicada."""
+    if not recipients:
+        return 0
+    subject = f"Cambio en la programación de Agenda SciConf: {article_title}"
+    message = (
+        f"Estimado(a) autor(a),\n\n"
+        f"Te informamos que la asignación de horario de tu ponencia '{article_title}' "
+        f"({thematic_line}) que estaba programada en {old_details} ha sido retirada o reprogramada "
+        f"por el Comité Científico.\n\n"
+        f"Por favor consulta el módulo 'Agenda' en SciConf para verificar el estado actualizado.\n"
+    )
+    sent = 0
+    for email in recipients:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=None,
+            recipient_list=[email],
+            fail_silently=True,
+        )
+        sent += 1
+    return sent
+
+
+def publish_conference_agenda():
+    """
+    Cambia el estado de la agenda a PUBLICADA, registra la fecha de publicación
+    y envía notificaciones por correo a todos los autores y coautores programados.
+    """
+    config = get_or_create_schedule_config()
+    slots = list(
+        AgendaSlot.objects
+        .select_related('session__room', 'article__author')
+        .prefetch_related('article__coauthors')
+        .all()
+    )
+    if not slots:
+        return False, "No puedes publicar una agenda vacía. Programa al menos una ponencia antes de publicar.", {}
+
+    config.agenda_status = AgendaStatus.PUBLICADA
+    config.published_at = timezone.now()
+    config.save(update_fields=['agenda_status', 'published_at'])
+
+    notified_emails = 0
+    for slot in slots:
+        notified_emails += notify_slot_authors(slot, is_update=False)
+
+    return True, f"Agenda oficial publicada exitosamente. Se enviaron {notified_emails} notificación(es) a los autores programados.", {
+        'published_at': config.published_at,
+        'slots_count': len(slots),
+        'notifications_sent': notified_emails,
+    }
+
+
+# =====================================================================
+# MÓDULO DE ANALÍTICA Y DASHBOARD POR ROL
+# =====================================================================
+
+DASHBOARD_STATUS_ORDER = [
+    (ArticleStatus.POSTULADO, 'Postulado'),
+    (ArticleStatus.EN_REVISION, 'En revisión'),
+    (ArticleStatus.ACEPTADO, 'Aceptado'),
+    (ArticleStatus.RECHAZADO, 'Rechazado'),
+    (ArticleStatus.CON_AVAL_PRESENTACION, 'Con aval para presentación'),
+    (ArticleStatus.FINAL_ENTREGADO, 'Versión final entregada'),
+    (ArticleStatus.CON_AVAL_PUBLICACION, 'Con aval para publicación'),
+]
+
+ACCEPTED_OUTCOME_STATUSES = (
+    ArticleStatus.ACEPTADO,
+    ArticleStatus.CORRECCION_ENTREGADA,
+    ArticleStatus.CON_AVAL_PRESENTACION,
+    ArticleStatus.FINAL_ENTREGADO,
+    ArticleStatus.CON_AVAL_PUBLICACION,
+)
+
+ADMIN_ROLE_ALIASES = {'Administrador del Sistema', 'ADMINISTRADOR', 'ADMIN'}
+COMMITTEE_ROLE_ALIASES = {
+    'Miembro Comité Científico',
+    'Miembro del Comité Científico',
+    'COMITE_CIENTIFICO',
+    'COMITE',
+}
+AUTHOR_ROLE_ALIASES = {'Autor', 'AUTOR'}
+
+
+def resolve_active_dashboard_role(user, requested_role=None):
+    """
+    Determina el rol activo efectivo del usuario autenticado para el Dashboard,
+    validando siempre contra los roles reales asignados en base de datos para
+    impedir escalamiento de privilegios.
+    Retorna 'ADMINISTRADOR', 'COMITE_CIENTIFICO' o 'AUTOR'.
+    """
+    user_role_names = {r.name for r in user.roles.all()}
+    has_admin = bool(user_role_names.intersection(ADMIN_ROLE_ALIASES))
+    has_committee = bool(user_role_names.intersection(COMMITTEE_ROLE_ALIASES))
+    has_author = bool(user_role_names.intersection(AUTHOR_ROLE_ALIASES))
+
+    req_clean = (requested_role or '').strip()
+    if req_clean:
+        req_upper = req_clean.upper()
+        if (req_clean in AUTHOR_ROLE_ALIASES or req_upper == 'AUTOR') and (
+            has_author or not (has_admin or has_committee)
+        ):
+            return 'AUTOR'
+        if (req_clean in ADMIN_ROLE_ALIASES or req_upper in {'ADMINISTRADOR', 'ADMIN'}) and has_admin:
+            return 'ADMINISTRADOR'
+        if (
+            req_clean in COMMITTEE_ROLE_ALIASES
+            or req_upper in {'COMITE_CIENTIFICO', 'COMITE', 'COMITÉ CIENTÍFICO'}
+        ) and has_committee:
+            return 'COMITE_CIENTIFICO'
+
+    if has_admin:
+        return 'ADMINISTRADOR'
+    if has_committee:
+        return 'COMITE_CIENTIFICO'
+    return 'AUTOR'
+
+
+def _build_status_distribution(status_counts):
+    """Construye la serie ordenada de conteo de artículos por estado."""
+    items = []
+    for code, label in DASHBOARD_STATUS_ORDER:
+        items.append({
+            'status': code,
+            'label': label,
+            'count': status_counts.get(code, 0),
+        })
+        if code == ArticleStatus.ACEPTADO and status_counts.get(ArticleStatus.CORRECCION_ENTREGADA, 0) > 0:
+            items.append({
+                'status': ArticleStatus.CORRECCION_ENTREGADA,
+                'label': 'Corrección entregada',
+                'count': status_counts[ArticleStatus.CORRECCION_ENTREGADA],
+            })
+    return items
+
+
+def build_dashboard_summary(user, requested_role=None):
+    """
+    Construye el resumen analítico del Dashboard filtrado en el servidor
+    según el rol activo del usuario autenticado.
+    """
+    effective_role = resolve_active_dashboard_role(user, requested_role=requested_role)
+
+    if effective_role in ('ADMINISTRADOR', 'COMITE_CIENTIFICO'):
+        # 1. Conteo de artículos activos por estado
+        status_rows = (
+            Article.objects.filter(is_active=True)
+            .values('status')
+            .annotate(count=Count('id'))
+        )
+        status_counts = {row['status']: row['count'] for row in status_rows}
+        total_articles = sum(status_counts.values())
+
+        accepted_articles = sum(status_counts.get(s, 0) for s in ACCEPTED_OUTCOME_STATUSES)
+        rejected_articles = status_counts.get(ArticleStatus.RECHAZADO, 0)
+        evaluated_articles = accepted_articles + rejected_articles
+        acceptance_rate = (
+            round((accepted_articles / evaluated_articles) * 100, 1)
+            if evaluated_articles > 0
+            else 0.0
+        )
+
+        presentation_endorsed = status_counts.get(ArticleStatus.CON_AVAL_PRESENTACION, 0)
+        publication_endorsed = status_counts.get(ArticleStatus.CON_AVAL_PUBLICACION, 0)
+        endorsed_articles = presentation_endorsed + publication_endorsed
+
+        articles_by_status = _build_status_distribution(status_counts)
+
+        # 2. Conteo de artículos activos por línea temática
+        theme_rows = (
+            Article.objects.filter(is_active=True)
+            .values('thematic_line')
+            .annotate(count=Count('id'))
+        )
+        theme_counts = {row['thematic_line']: row['count'] for row in theme_rows}
+        articles_by_thematic_line = []
+        known_themes = set()
+        for code, label in ThematicLine.choices:
+            known_themes.add(code)
+            articles_by_thematic_line.append({
+                'thematic_line': code,
+                'label': label,
+                'count': theme_counts.get(code, 0),
+            })
+        for extra_theme, extra_count in theme_counts.items():
+            if extra_theme not in known_themes:
+                articles_by_thematic_line.append({
+                    'thematic_line': extra_theme,
+                    'label': extra_theme,
+                    'count': extra_count,
+                })
+
+        # 3. Avance global de revisiones y carga por miembro activo del comité (máx 3)
+        review_agg = ArticleReview.objects.filter(article__is_active=True).aggregate(
+            assigned=Count('id'),
+            completed=Count('id', filter=Q(is_approved__isnull=False)),
+        )
+        assigned_reviews = review_agg['assigned'] or 0
+        completed_reviews = review_agg['completed'] or 0
+        pending_reviews = max(0, assigned_reviews - completed_reviews)
+        reviews_completion_rate = (
+            round((completed_reviews / assigned_reviews) * 100, 1)
+            if assigned_reviews > 0
+            else 0.0
+        )
+
+        committee_qs = (
+            User.objects.filter(
+                roles__name__in=COMMITTEE_ROLE_NAMES,
+                is_active=True,
+            )
+            .annotate(
+                assigned_count=Count(
+                    'article_reviews',
+                    filter=Q(article_reviews__article__is_active=True),
+                    distinct=True,
+                ),
+                completed_count=Count(
+                    'article_reviews',
+                    filter=Q(
+                        article_reviews__article__is_active=True,
+                        article_reviews__is_approved__isnull=False,
+                    ),
+                    distinct=True,
+                ),
+            )
+            .distinct()
+            .order_by('first_name', 'last_name', 'username')
+        )
+        committee_members = list(committee_qs)
+        active_committee_members = len(committee_members)
+
+        # Detectar nombres completos duplicados entre jurados para diferenciarlos con (@username)
+        name_counts = {}
+        for member in committee_members:
+            base_name = (member.get_full_name() or member.username).strip()
+            key = base_name.lower()
+            name_counts[key] = name_counts.get(key, 0) + 1
+
+        committee_workload = []
+        for member in committee_members:
+            base_name = (member.get_full_name() or member.username).strip()
+            is_duplicate = name_counts.get(base_name.lower(), 0) > 1
+            display_name = f"{base_name} (@{member.username})" if is_duplicate else base_name
+            committee_workload.append({
+                'id': member.id,
+                'name': display_name,
+                'full_name': base_name,
+                'username': member.username,
+                'assigned': member.assigned_count,
+                'completed': member.completed_count,
+                'evaluated': member.completed_count,
+                'pending': max(0, member.assigned_count - member.completed_count),
+                'max_limit': 3,
+            })
+
+        # 4. Ponencias programadas en la agenda agrupadas por sala y por día
+        agenda_status = AgendaStatus.BORRADOR
+        active_rooms = []
+        slot_rows = []
+        schedule_config = None
+        deadline = None
+        try:
+            deadline = ConferenceDeadline.objects.first()
+        except DatabaseError:
+            deadline = None
+        try:
+            schedule_config = ConferenceScheduleConfig.objects.first()
+            if schedule_config:
+                agenda_status = schedule_config.agenda_status
+            active_rooms = list(Room.objects.filter(is_active=True).order_by('name'))
+            slot_rows = list(
+                AgendaSlot.objects.filter(article__is_active=True)
+                .values('session__room__name', 'session__date')
+                .annotate(count=Count('id'))
+                .order_by('session__date', 'session__room__name')
+            )
+        except DatabaseError:
+            schedule_config = None
+            active_rooms = []
+            slot_rows = []
+
+        room_totals = {r.name: 0 for r in active_rooms}
+        day_totals = {}
+        room_day_matrix = {r.name: {} for r in active_rooms}
+
+        # Si hay configuración de fechas de conferencia, pre-inicializar los días del evento (máx 14 días)
+        if schedule_config and schedule_config.start_date and schedule_config.end_date:
+            if schedule_config.start_date <= schedule_config.end_date:
+                curr_d = schedule_config.start_date
+                steps = 0
+                while curr_d <= schedule_config.end_date and steps < 14:
+                    d_iso = curr_d.isoformat()
+                    day_totals[d_iso] = 0
+                    curr_d += timedelta(days=1)
+                    steps += 1
+
+        total_scheduled = 0
+        for row in slot_rows:
+            r_name = row['session__room__name'] or 'Sin sala'
+            d_obj = row['session__date']
+            d_iso = d_obj.isoformat() if d_obj else 'Sin fecha'
+            c = row['count'] or 0
+            total_scheduled += c
+            room_totals[r_name] = room_totals.get(r_name, 0) + c
+            day_totals[d_iso] = day_totals.get(d_iso, 0) + c
+            room_day_matrix.setdefault(r_name, {})[d_iso] = c
+
+        by_room = [
+            {'room': r_name, 'label': r_name, 'count': count}
+            for r_name, count in room_totals.items()
+        ]
+        sorted_days = sorted(day_totals.keys())
+        by_day = [
+            {'date': d_iso, 'label': d_iso, 'count': day_totals[d_iso]}
+            for d_iso in sorted_days
+        ]
+        by_room_and_day = [
+            {
+                'room': r_name,
+                'days': [
+                    {'date': d_iso, 'count': room_day_matrix.get(r_name, {}).get(d_iso, 0)}
+                    for d_iso in sorted_days
+                ],
+            }
+            for r_name in room_totals.keys()
+        ]
+
+        return {
+            'role_view': 'ADMIN_COMMITTEE',
+            'active_role': effective_role,
+            'kpis': {
+                'total_articles': total_articles,
+                'acceptance_rate': acceptance_rate,
+                'accepted_articles': accepted_articles,
+                'rejected_articles': rejected_articles,
+                'evaluated_articles': evaluated_articles,
+                'completed_reviews': completed_reviews,
+                'assigned_reviews': assigned_reviews,
+                'pending_reviews': pending_reviews,
+                'reviews_completion_rate': reviews_completion_rate,
+                'endorsed_articles': endorsed_articles,
+                'presentation_endorsed_articles': presentation_endorsed,
+                'publication_endorsed_articles': publication_endorsed,
+                'active_committee_members': active_committee_members,
+            },
+            'charts': {
+                'articles_by_status': articles_by_status,
+                'articles_by_thematic_line': articles_by_thematic_line,
+                'committee_workload': committee_workload,
+                'agenda_presentations': {
+                    'agenda_status': agenda_status,
+                    'total_scheduled': total_scheduled,
+                    'by_room': by_room,
+                    'by_day': by_day,
+                    'by_room_and_day': by_room_and_day,
+                },
+                'presentations_by_room': by_room,
+                'presentations_by_day': by_day,
+            },
+            'deadlines': {
+                'has_deadlines': bool(deadline or schedule_config),
+                'submissions_deadline': (
+                    deadline.submissions_deadline.isoformat()
+                    if deadline and deadline.submissions_deadline
+                    else None
+                ),
+                'corrections_deadline': (
+                    deadline.corrections_deadline.isoformat()
+                    if deadline and deadline.corrections_deadline
+                    else None
+                ),
+                'final_deadline': (
+                    deadline.final_deadline.isoformat()
+                    if deadline and deadline.final_deadline
+                    else None
+                ),
+                'conference_start_date': (
+                    schedule_config.start_date.isoformat()
+                    if schedule_config and schedule_config.start_date
+                    else None
+                ),
+                'conference_end_date': (
+                    schedule_config.end_date.isoformat()
+                    if schedule_config and schedule_config.end_date
+                    else None
+                ),
+                'agenda_status': agenda_status,
+            },
+        }
+
+    # =====================================================================
+    # VISTA ROL AUTOR (filtrado estricto por autor o coautor, sin jurados)
+    # =====================================================================
+    author_q = Q(author=user)
+    user_email = (user.email or '').strip()
+    if user_email:
+        author_q |= Q(coauthors__email__iexact=user_email)
+
+    own_article_ids = list(
+        Article.objects.filter(is_active=True)
+        .filter(author_q)
+        .distinct()
+        .values_list('id', flat=True)
+    )
+
+    status_rows = (
+        Article.objects.filter(id__in=own_article_ids)
+        .values('status')
+        .annotate(count=Count('id'))
+    )
+    status_counts = {row['status']: row['count'] for row in status_rows}
+    total_articles = len(own_article_ids)
+
+    in_review_articles = status_counts.get(ArticleStatus.EN_REVISION, 0)
+    accepted_articles = sum(status_counts.get(s, 0) for s in ACCEPTED_OUTCOME_STATUSES)
+    in_review_or_accepted_articles = in_review_articles + accepted_articles
+
+    presentation_endorsed = status_counts.get(ArticleStatus.CON_AVAL_PRESENTACION, 0)
+    publication_endorsed = status_counts.get(ArticleStatus.CON_AVAL_PUBLICACION, 0)
+    endorsed_articles = presentation_endorsed + publication_endorsed
+
+    # Conteo anónimo de evaluaciones recibidas (sin consultar ni exponer identidad de jurados)
+    review_agg = ArticleReview.objects.filter(article_id__in=own_article_ids).aggregate(
+        assigned=Count('id'),
+        received=Count('id', filter=Q(is_approved__isnull=False)),
+    )
+    reviews_received = review_agg['received'] or 0
+    assigned_reviews = review_agg['assigned'] or 0
+
+    articles_by_status = _build_status_distribution(status_counts)
+
+    try:
+        deadline = ConferenceDeadline.objects.first()
+    except DatabaseError:
+        deadline = None
+    try:
+        schedule_config = ConferenceScheduleConfig.objects.first()
+    except DatabaseError:
+        schedule_config = None
+
+    return {
+        'role_view': 'AUTOR',
+        'active_role': 'AUTOR',
+        'kpis': {
+            'total_articles': total_articles,
+            'in_review_or_accepted_articles': in_review_or_accepted_articles,
+            'in_review_articles': in_review_articles,
+            'accepted_articles': accepted_articles,
+            'endorsed_articles': endorsed_articles,
+            'presentation_endorsed_articles': presentation_endorsed,
+            'publication_endorsed_articles': publication_endorsed,
+            'reviews_received': reviews_received,
+            'assigned_reviews': assigned_reviews,
+        },
+        'charts': {
+            'articles_by_status': articles_by_status,
+        },
+        'deadlines': {
+            'has_deadlines': bool(deadline or schedule_config),
+            'submissions_deadline': (
+                deadline.submissions_deadline.isoformat()
+                if deadline and deadline.submissions_deadline
+                else None
+            ),
+            'corrections_deadline': (
+                deadline.corrections_deadline.isoformat()
+                if deadline and deadline.corrections_deadline
+                else None
+            ),
+            'final_deadline': (
+                deadline.final_deadline.isoformat()
+                if deadline and deadline.final_deadline
+                else None
+            ),
+            'conference_start_date': (
+                schedule_config.start_date.isoformat()
+                if schedule_config and schedule_config.start_date
+                else None
+            ),
+            'conference_end_date': (
+                schedule_config.end_date.isoformat()
+                if schedule_config and schedule_config.end_date
+                else None
+            ),
+            'agenda_status': (
+                schedule_config.agenda_status
+                if schedule_config
+                else AgendaStatus.BORRADOR
+            ),
+        },
+    }

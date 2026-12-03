@@ -1,4 +1,5 @@
 import useAuth from '../../hooks/useAuth';
+import UserAvatar from '../ui/UserAvatar';
 
 const STATUS_BADGE_MAP = {
     POSTULADO: { label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -89,9 +90,21 @@ export default function ArticleDetailModal({ isOpen, onClose, article }) {
 
                     {/* Autor principal */}
                     <div className="grid grid-cols-1 gap-3 rounded-lg bg-gray-50 p-3.5 sm:grid-cols-3">
-                        <div>
-                            <p className="text-xs text-gray-500 font-medium">Autor principal</p>
-                            <p className="font-semibold text-gray-800">{article.author_name}</p>
+                        <div className="flex items-center gap-2.5">
+                            <UserAvatar
+                                src={
+                                    article.author === currentUser?.id
+                                        ? currentUser?.avatar || article.author_avatar
+                                        : article.author_avatar
+                                }
+                                name={article.author_name}
+                                size="sm"
+                                variant="brand"
+                            />
+                            <div>
+                                <p className="text-xs text-gray-500 font-medium">Autor principal</p>
+                                <p className="font-semibold text-gray-800">{article.author_name}</p>
+                            </div>
                         </div>
                         <div>
                             <p className="text-xs text-gray-500 font-medium">Correo electrónico</p>
@@ -209,11 +222,26 @@ export default function ArticleDetailModal({ isOpen, onClose, article }) {
                                     const label = canSeeReviewerNames
                                         ? rev.evaluator_name || `Evaluador ${idx + 1}`
                                         : `Evaluador ${idx + 1}`;
+                                    const revAvatar = canSeeReviewerNames
+                                        ? rev.evaluator === currentUser?.id
+                                            ? currentUser?.avatar || rev.evaluator_avatar
+                                            : rev.evaluator_avatar
+                                        : "";
 
                                     return (
                                         <div key={rev.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <span className="font-semibold text-gray-800">{label}</span>
+                                                <div className="flex items-center gap-2">
+                                                    {canSeeReviewerNames && (
+                                                        <UserAvatar
+                                                            src={revAvatar}
+                                                            name={label}
+                                                            size="xs"
+                                                            variant="brand"
+                                                        />
+                                                    )}
+                                                    <span className="font-semibold text-gray-800">{label}</span>
+                                                </div>
                                                 <div className="flex items-center gap-1.5">
                                                     {!isPeerHidden && avg && (
                                                         <span className="rounded bg-white border border-gray-200 px-2 py-0.5 font-semibold text-gray-700">

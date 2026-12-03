@@ -2,6 +2,25 @@ from rest_framework import serializers
 from .models import User, Role
 from .permissions import has_role, ADMIN, COMMITTEE_ROLES
 
+
+def resolve_user_avatar_url(avatar_value, request=None):
+    """
+    Normaliza el valor de la foto de perfil de un usuario:
+    - Si es un Data URL (`data:image/...`) o una URL absoluta (`http://`, `https://`), la devuelve intacta.
+    - Si es una ruta relativa (`/media/...`), construye la URL absoluta usando `request.build_absolute_uri`.
+    """
+    if not avatar_value:
+        return ""
+    val = str(avatar_value).strip()
+    if not val:
+        return ""
+    if val.startswith(("data:", "http://", "https://")):
+        return val
+    if request is not None:
+        return request.build_absolute_uri(val if val.startswith("/") else f"/{val}")
+    return val
+
+
 class RoleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Role
@@ -26,7 +45,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id', 'username', 'email', 'password', 'current_password', 'first_name', 'last_name',
-            'phone', 'institution', 'roles', 'roles_detail', 'is_active',
+            'phone', 'institution', 'avatar', 'roles', 'roles_detail', 'is_active',
             'pending_reviews_count', 'completed_reviews_count',
         ]
 
@@ -39,6 +58,12 @@ class UserSerializer(serializers.ModelSerializer):
         if hasattr(obj, 'completed_reviews_count'):
             return obj.completed_reviews_count
         return obj.article_reviews.filter(is_approved__isnull=False).count()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        data['avatar'] = resolve_user_avatar_url(data.get('avatar'), request=request)
+        return data
 
     def validate_password(self, value):
         if value and len(value) < 8:

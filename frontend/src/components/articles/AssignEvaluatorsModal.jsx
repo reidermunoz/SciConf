@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { assignEvaluators, getSuggestedEvaluators } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
+import UserAvatar from '../ui/UserAvatar';
 
 export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, article }) {
     const { user: currentUser } = useAuth();
@@ -236,6 +237,16 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                                 disabled={isDisabled}
                                                 onChange={() => toggleCandidate(c)}
                                                 className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
+                                            />
+                                            <UserAvatar
+                                                src={
+                                                    c.is_current_user
+                                                        ? currentUser?.avatar || c.avatar
+                                                        : c.avatar
+                                                }
+                                                name={c.full_name}
+                                                size="sm"
+                                                variant="brand"
                                             />
                                             <div>
                                                 <div className="flex flex-wrap items-center gap-1.5">

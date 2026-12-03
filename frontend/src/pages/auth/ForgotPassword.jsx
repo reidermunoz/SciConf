@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { requestPasswordReset, confirmPasswordReset } from "../../api/userApi";
 import PasswordInput from "../../components/common/PasswordInput";
+import AuthLayout from "../../components/layout/AuthLayout";
 
 export default function ForgotPassword() {
     const navigate = useNavigate();
@@ -60,7 +62,7 @@ export default function ForgotPassword() {
                 code,
                 new_password: newPassword,
             });
-            alert("¡Contraseña restablecida con éxito! Ahora puedes iniciar sesión con tu nueva clave.");
+            toast.success("¡Contraseña restablecida con éxito! Ahora puedes iniciar sesión con tu nueva clave.");
             navigate("/login");
         } catch (err) {
             console.error(err);
@@ -71,36 +73,32 @@ export default function ForgotPassword() {
     };
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12 sm:px-6 lg:px-8">
-            <div className="w-full max-w-md">
-                {/* Logo y Encabezado */}
-                <div className="mb-8 text-center">
-                    <h1 className="text-3xl font-extrabold tracking-tight text-gray-900">
-                        Sci<span className="text-brand-500">Conf</span>
-                    </h1>
-                    <p className="mt-2 text-sm text-gray-500">
-                        Recuperación de acceso al sistema
+        <AuthLayout maxWidth="max-w-md">
+            {/* Tarjeta del Formulario */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+                <div className="mb-6 border-b border-gray-100 pb-5">
+                    <h2 className="text-2xl font-bold tracking-tight text-gray-900">
+                        Recuperar Contraseña
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                        Restablece tu credencial de acceso en dos pasos sencillos
                     </p>
-                </div>
-
-                {/* Tarjeta del Formulario */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-                    <div className="mb-6">
-                        <h2 className="text-xl font-bold text-gray-800">
-                            Recuperar Contraseña
-                        </h2>
-                        <div className="mt-2 flex items-center gap-2">
-                            <span className={`inline-flex items-center justify-center size-6 rounded-full text-xs font-bold ${step === 1 ? "bg-brand-500 text-white" : "bg-gray-200 text-gray-600"}`}>
-                                1
-                            </span>
-                            <span className="text-xs text-gray-500">Solicitar PIN</span>
-                            <span className="text-xs text-gray-300">→</span>
-                            <span className={`inline-flex items-center justify-center size-6 rounded-full text-xs font-bold ${step === 2 ? "bg-brand-500 text-white" : "bg-gray-200 text-gray-600"}`}>
-                                2
-                            </span>
-                            <span className="text-xs text-gray-500">Nueva clave</span>
-                        </div>
+                    <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 border border-gray-200/80">
+                        <span className={`inline-flex items-center justify-center size-6 rounded-full text-xs font-bold ${step === 1 ? "bg-brand-500 text-white shadow-xs" : "bg-emerald-100 text-emerald-700"}`}>
+                            1
+                        </span>
+                        <span className={`text-xs font-medium ${step === 1 ? "text-gray-900" : "text-gray-500"}`}>
+                            Solicitar PIN
+                        </span>
+                        <span className="text-xs text-gray-300">→</span>
+                        <span className={`inline-flex items-center justify-center size-6 rounded-full text-xs font-bold ${step === 2 ? "bg-brand-500 text-white shadow-xs" : "bg-gray-200 text-gray-600"}`}>
+                            2
+                        </span>
+                        <span className={`text-xs font-medium ${step === 2 ? "text-gray-900" : "text-gray-500"}`}>
+                            Nueva clave
+                        </span>
                     </div>
+                </div>
 
                     {/* Mensajes de éxito o error */}
                     {message && (
@@ -242,7 +240,6 @@ export default function ForgotPassword() {
                         </Link>
                     </p>
                 </div>
-            </div>
-        </div>
+        </AuthLayout>
     );
 }

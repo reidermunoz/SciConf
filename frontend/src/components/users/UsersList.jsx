@@ -3,6 +3,8 @@ import toast from "react-hot-toast";
 import { getUsers, getRoles, deleteUser, updateUser } from "../../api/userApi";
 import useAuth, { ROLES, updateAuthUser } from "../../hooks/useAuth";
 import ConfirmActionModal from "../common/ConfirmActionModal";
+import { TableSkeleton } from "../ui/Skeletons";
+import UserAvatar from "../ui/UserAvatar";
 
 export default function UserList({ refreshTrigger, onLoadingChange }) {
     const { user: currentUser, isAdmin, isCommittee, canManageUsers, canChangeRoles } = useAuth();
@@ -313,20 +315,20 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     };
     
     return (
-        <div className="rounded-2xl border border-gray-200 bg-white">
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
             {/* Filtros */}
-            <div className="flex flex-col gap-3 border-b border-gray-200 p-4 md:flex-row">
+            <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/40 p-4 md:flex-row">
                 <input
                     type="search"
                     placeholder="Buscar por nombre, usuario o correo..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="h-10 flex-1 rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                    className="h-10 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-brand-500"
                 />
                 <select
                     value={roleFilter}
                     onChange={(e) => setRoleFilter(e.target.value)}
-                    className="h-10 rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 md:w-52"
+                    className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-brand-500 md:w-52"
                 >
                     <option value="">Todos los roles</option>
                     {roles.map((role) => (
@@ -339,42 +341,55 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                 <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
-                    className="h-10 rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 md:w-44"
+                    className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-brand-500 md:w-44"
                 >
                     <option value="all">Todos los estados</option>
                     <option value="active">Solo Activos</option>
                     <option value="inactive">Solo Inactivos</option>
                 </select>
             </div>
-            {loading && <p className="p-6 text-center text-gray-500">Cargando usuarios...</p>}
             {error && (
                 <p className="p-6 text-center text-red-500">
                     No se pudieron cargar los usuarios. Verifica que el backend esté encendido o vuelve a iniciar sesión.
                 </p>
             )}
-            {!loading && !error && (
+            {!error && (
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
-                        <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                        <thead className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600">
                             <tr>
-                                <th className="px-4 py-3 font-medium">Usuario</th>
-                                <th className="px-4 py-3 font-medium">Correo</th>
-                                <th className="px-4 py-3 font-medium">Teléfono</th>
-                                <th className="px-4 py-3 font-medium">Roles</th>
-                                <th className="px-4 py-3 font-medium">Estado</th>
+                                <th className="px-4 py-3.5 font-semibold">Usuario</th>
+                                <th className="px-4 py-3.5 font-semibold">Correo</th>
+                                <th className="px-4 py-3.5 font-semibold">Teléfono</th>
+                                <th className="px-4 py-3.5 font-semibold">Roles</th>
+                                <th className="px-4 py-3.5 font-semibold">Estado</th>
                                 {canManageUsers && (
-                                    <th className="px-4 py-3 text-right font-medium">Acciones</th>
+                                    <th className="px-4 py-3.5 text-right font-semibold">Acciones</th>
                                 )}
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            {filteredUsers.map((u) => (
-                                <tr key={u.id} className="hover:bg-gray-50">
+                        <tbody className="divide-y divide-slate-100 transition-opacity duration-200">
+                            {loading ? (
+                                <TableSkeleton
+                                    rows={5}
+                                    variant="users"
+                                    showActions={canManageUsers}
+                                />
+                            ) : (
+                                filteredUsers.map((u) => (
+                                <tr key={u.id} className="transition-colors hover:bg-slate-50/80">
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-3">
-                                            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 font-semibold text-brand-500">
-                                                {u.username.charAt(0).toUpperCase()}
-                                            </div>
+                                            <UserAvatar
+                                                user={
+                                                    u.id === currentUser?.id
+                                                        ? { ...u, avatar: u.avatar || currentUser?.avatar }
+                                                        : u
+                                                }
+                                                name={u.username}
+                                                size="md"
+                                                variant="brand"
+                                            />
                                             <div>
                                                 <span className="font-medium text-gray-800">{u.username}</span>
                                                 {(u.first_name || u.last_name) && (
@@ -551,10 +566,11 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                         </td>
                                     )}
                                 </tr>
-                            ))}
+                                ))
+                            )}
                         </tbody>
                     </table>
-                    {filteredUsers.length === 0 && (
+                    {!loading && filteredUsers.length === 0 && (
                         <p className="p-6 text-center text-gray-500">
                             No hay usuarios que coincidan con la búsqueda.
                         </p>
@@ -571,13 +587,25 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
                     <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
                         <div className="mb-4 flex items-center justify-between border-b border-gray-100 pb-3">
-                            <div>
-                                <h3 className="text-lg font-bold text-gray-800">
-                                    Editar Usuario
-                                </h3>
-                                <p className="text-xs text-gray-500">
-                                    @{editingUser.username}
-                                </p>
+                            <div className="flex items-center gap-3">
+                                <UserAvatar
+                                    user={
+                                        editingUser.id === currentUser?.id
+                                            ? { ...editingUser, avatar: editingUser.avatar || currentUser?.avatar }
+                                            : editingUser
+                                    }
+                                    name={editingUser.username}
+                                    size="md"
+                                    variant="brand"
+                                />
+                                <div>
+                                    <h3 className="text-lg font-bold text-gray-800">
+                                        Editar Usuario
+                                    </h3>
+                                    <p className="text-xs text-gray-500">
+                                        @{editingUser.username}
+                                    </p>
+                                </div>
                             </div>
                             <button
                                 onClick={() => setEditingUser(null)}

@@ -6,6 +6,8 @@ import UploadVersionModal from '../../components/articles/UploadVersionModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import DeadlinesConfigModal from '../../components/articles/DeadlinesConfigModal';
+import { TableSkeleton } from '../../components/ui/Skeletons';
+import UserAvatar from '../../components/ui/UserAvatar';
 
 const STATUS_BADGE_MAP = {
     POSTULADO: { label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -98,7 +100,7 @@ export default function Versions() {
                 );
             }
 
-            if (isCommittee) {
+            if (isCommittee || isAdmin) {
                 tasks.push(
                     getMyReviews().then((revRes) => {
                         setMyReviews(revRes.data);
@@ -213,13 +215,11 @@ export default function Versions() {
             
             {/* Contenido según pestaña */}
             {loading ? (
-                <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center text-gray-500">
-                    Cargando información...
-                </div>
+                <TableSkeleton rows={5} asTable />
             ) : activeTab === 'my-articles' ? (
 
                 /* TAB 1: Artículos (Autor o Supervisión Global Admin) */
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 transition-opacity duration-200">
                     {isAdmin && (
                         <div className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs sm:grid-cols-2">
                             <div>
@@ -331,7 +331,7 @@ export default function Versions() {
                             const isExpanded = Boolean(expandedReviewsMap[art.id]);
 
                             return (
-                                <div key={art.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
+                                <div key={art.id} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
                                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                         <div className="flex-1">
                                             <div className="flex flex-wrap items-center gap-2">
@@ -348,9 +348,21 @@ export default function Versions() {
                                                 )}
                                             </div>
                                             <h3 className="mt-1.5 text-lg font-bold text-gray-800">{art.title}</h3>
-                                            <p className="text-xs text-gray-500 mt-0.5">
-                                                Autor principal: <span className="font-medium text-gray-700">{art.author_name}</span>
-                                            </p>
+                                            <div className="mt-1 flex items-center gap-2 text-xs text-gray-500">
+                                                <UserAvatar
+                                                    src={
+                                                        art.author === currentUser?.id
+                                                            ? currentUser?.avatar || art.author_avatar
+                                                            : art.author_avatar
+                                                    }
+                                                    name={art.author_name}
+                                                    size="xs"
+                                                    variant="brand"
+                                                />
+                                                <span>
+                                                    Autor principal: <span className="font-medium text-gray-700">{art.author_name}</span>
+                                                </span>
+                                            </div>
 
                                             {/* Coautores si existen */}
                                             {art.coauthors && art.coauthors.length > 0 && (
@@ -479,9 +491,21 @@ export default function Versions() {
                                                 <div className="grid gap-2 sm:grid-cols-3">
                                                     {reviews.map((r) => (
                                                         <div key={r.id} className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
-                                                            <span className="font-medium text-gray-800 truncate mr-2">
-                                                                {r.evaluator_name}
-                                                            </span>
+                                                            <div className="flex items-center gap-2 min-w-0 mr-2">
+                                                                <UserAvatar
+                                                                    src={
+                                                                        r.evaluator === currentUser?.id
+                                                                            ? currentUser?.avatar || r.evaluator_avatar
+                                                                            : r.evaluator_avatar
+                                                                    }
+                                                                    name={r.evaluator_name}
+                                                                    size="xs"
+                                                                    variant="brand"
+                                                                />
+                                                                <span className="font-medium text-gray-800 truncate">
+                                                                    {r.evaluator_name}
+                                                                </span>
+                                                            </div>
                                                             {r.is_approved !== null ? (
                                                                 <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                                                                     Evaluado
@@ -521,9 +545,21 @@ export default function Versions() {
                                                                 return (
                                                                     <div key={r.id} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 text-xs">
                                                                         <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                                                            <span className="font-semibold text-gray-800">
-                                                                                {r.evaluator_name}
-                                                                            </span>
+                                                                            <div className="flex items-center gap-2">
+                                                                                <UserAvatar
+                                                                                    src={
+                                                                                        r.evaluator === currentUser?.id
+                                                                                            ? currentUser?.avatar || r.evaluator_avatar
+                                                                                            : r.evaluator_avatar
+                                                                                    }
+                                                                                    name={r.evaluator_name}
+                                                                                    size="xs"
+                                                                                    variant="brand"
+                                                                                />
+                                                                                <span className="font-semibold text-gray-800">
+                                                                                    {r.evaluator_name}
+                                                                                </span>
+                                                                            </div>
                                                                             <div className="flex items-center gap-1.5">
                                                                                 {avg && (
                                                                                     <span className="rounded bg-white border border-gray-200 px-2 py-0.5 font-semibold text-gray-700">
@@ -617,7 +653,7 @@ export default function Versions() {
             ) : (
                 
                 /* TAB 2: Revisiones Asignadas (Miembro Comité) */
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 transition-opacity duration-200">
                     {myReviews.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center">
                             <p className="text-gray-600 font-medium">No tienes artículos asignados para revisar.</p>
@@ -666,7 +702,7 @@ export default function Versions() {
                                       };
 
                                 return (
-                                    <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
+                                    <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
                                         <div>
                                             {/* Línea temática y fecha límite */}
                                             <div className="flex flex-wrap items-center justify-between gap-1.5">
