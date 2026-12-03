@@ -20,8 +20,8 @@ const registerSchema = z.object({
         .regex(/^\+?[0-9 ]{7,15}$/, "Teléfono no válido (ej: +57 3001234567)")
         .optional()
         .or(z.literal("")),
-    dataTreatment: z.literal(true, {
-        errorMap: () => ({ message: "Debes aceptar el tratamiento de datos para continuar" }),
+    dataTreatment: z.boolean().refine((val) => val === true, {
+        message: "Debes aceptar la política de tratamiento de datos personales para continuar.",
     }),
 }).refine((data) => data.password === data.confirmPassword, {
     message: "Las contraseñas no coinciden",
@@ -220,19 +220,34 @@ export default function RegisterForm() {
 
                         {/* 5. Aceptación de tratamiento de datos */}
                         <div className="pt-2">
-                            <label htmlFor="dataTreatment" className="flex items-start gap-2.5 cursor-pointer">
+                            <div className="flex items-start gap-2.5">
                                 <input
                                     id="dataTreatment"
                                     type="checkbox"
                                     {...register("dataTreatment")}
-                                    className="size-4 mt-0.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500/20"
+                                    className="size-4 mt-0.5 shrink-0 cursor-pointer rounded border-gray-300 text-brand-500 focus:ring-brand-500/20"
                                 />
-                                <span className="text-xs text-gray-600">
-                                    Acepto la política de tratamiento de datos personales para la gestión de la conferencia.
-                                </span>
-                            </label>
+                                <label
+                                    htmlFor="dataTreatment"
+                                    className="cursor-pointer text-xs leading-relaxed text-gray-600"
+                                >
+                                    Acepto la{" "}
+                                    <a
+                                        href="/politica-tratamiento-datos.html"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="font-medium text-brand-600 underline decoration-brand-400/60 underline-offset-2 hover:text-brand-500"
+                                    >
+                                        política de tratamiento de datos personales
+                                    </a>{" "}
+                                    para la gestión de la conferencia.
+                                </label>
+                            </div>
                             {errors.dataTreatment && (
-                                <p className="mt-1 text-xs text-red-500">{errors.dataTreatment.message}</p>
+                                <p className="mt-1.5 text-xs font-medium text-red-500">
+                                    {errors.dataTreatment.message}
+                                </p>
                             )}
                         </div>
 

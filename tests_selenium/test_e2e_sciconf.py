@@ -104,7 +104,9 @@ class SciConfDisableArticleE2ETests(unittest.TestCase):
 
     def logout(self):
         logout_btn = self.wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Cerrar sesión')]"))
+            EC.element_to_be_clickable(
+                (By.XPATH, "//button[@aria-label='Cerrar sesión' or @title='Cerrar sesión' or contains(., 'Cerrar sesión')]")
+            )
         )
         logout_btn.click()
         confirm_logout_btn = self.wait.until(
