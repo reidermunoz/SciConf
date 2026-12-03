@@ -434,13 +434,9 @@ export default function Profile() {
     );
     const isDirty = hasProfileChanges || hasPasswordChanges;
 
-    if (fetching) {
-        return <ProfileSkeleton />;
-    }
-
     return (
         <div className="mx-auto max-w-6xl transition-opacity duration-200">
-            {/* Encabezado */}
+            {/* Encabezado siempre visible desde el primer instante */}
             <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h2 className="text-2xl font-bold text-slate-800">Mi Perfil</h2>
@@ -450,7 +446,10 @@ export default function Profile() {
                 </div>
             </div>
 
-            <form onSubmit={handleSubmit} noValidate>
+            {fetching ? (
+                <ProfileSkeleton />
+            ) : (
+                <form onSubmit={handleSubmit} noValidate>
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
                     {/* Columna Izquierda (1/3): Tarjeta de Resumen de Cuenta y Seguridad */}
                     <div className="flex flex-col gap-6 lg:col-span-1">
@@ -896,6 +895,7 @@ export default function Profile() {
                     </div>
                 </div>
             </form>
+            )}
         </div>
     );
 }

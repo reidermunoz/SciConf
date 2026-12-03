@@ -537,32 +537,169 @@ export default function Agenda() {
         return count;
     }, [sessions, isMyPresentation]);
 
-    if (loading) {
-        return <AgendaSkeleton />;
-    }
+    const showDraftBanner = !loading && !canManageAgenda && !isPublished;
 
-    // =========================================================================
-    // VISTA ROL AUTOR CUANDO LA AGENDA ESTÁ EN BORRADOR
-    // =========================================================================
-    if (!canManageAgenda && !isPublished) {
-        return (
-            <div className="flex flex-col gap-6 transition-opacity duration-200">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <h2 className="text-2xl font-bold text-gray-800">Agenda de la Conferencia</h2>
-                        <p className="text-sm text-gray-500">
+    return (
+        <div className="flex flex-col gap-6 transition-opacity duration-200">
+            {/* Cabecera persistente desde el primer instante */}
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-2xl font-bold text-gray-800">
+                            Agenda de la Conferencia
+                        </h2>
+                        {!loading && config && (canManageAgenda || isPublished) && (
+                            <span
+                                data-testid="agenda-status-badge"
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                                    isPublished
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                        : 'border-amber-300 bg-amber-50 text-amber-800'
+                                }`}
+                            >
+                                <span
+                                    className={`size-2 rounded-full ${
+                                        isPublished ? 'bg-emerald-500' : 'bg-amber-500'
+                                    }`}
+                                />
+                                {isPublished ? 'Publicada' : 'Borrador'}
+                            </span>
+                        )}
+                        {!loading && !canManageAgenda && isPublished && myPresentationsCount > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+                                ⭐ Tienes {myPresentationsCount} ponencia(s) programada(s)
+                            </span>
+                        )}
+                    </div>
+
+                    {loading || showDraftBanner ? (
+                        <p className="mt-1 text-sm text-gray-500">
                             Consulta los horarios, salas y sesiones temáticas de presentación de ponencias.
                         </p>
-                    </div>
+                    ) : (
+                        <p className="mt-1 text-sm text-gray-500">
+                            Fechas:{' '}
+                            <strong>
+                                {hasDatesDefined
+                                    ? `${config.start_date} a ${config.end_date}`
+                                    : 'Sin definir'}
+                            </strong>{' '}
+                            · Jornada:{' '}
+                            <strong>
+                                {hasDailyTimeDefined
+                                    ? `${formatTime(config.daily_start_time)} - ${formatTime(config.daily_end_time)}`
+                                    : 'Sin definir'}
+                            </strong>
+                            {hasLunchTimeDefined && (
+                                <>
+                                    {' '}
+                                    · Almuerzo: <strong>{lunchStart} - {lunchEnd}</strong>
+                                </>
+                            )}{' '}
+                            · Duración por ponencia: <strong>{config?.presentation_duration_minutes || 45} min</strong>
+                            {config?.published_at && (
+                                <span className="ml-2 text-xs text-gray-400">
+                                    (Publicada el {new Date(config.published_at).toLocaleString()})
+                                </span>
+                            )}
+                        </p>
+                    )}
+                </div>
+
+                {/* Botones de Acción (visibles desde el inicio) */}
+                <div className="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
                         onClick={() => fetchOverview(true)}
-                        className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        disabled={loading || actionLoading}
+                        title="Actualizar agenda"
+                        aria-label="Actualizar agenda"
+                        className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
                     >
-                        🔄 Actualizar
+                        <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                        >
+                            <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                            />
+                        </svg>
+                        <span>Actualizar</span>
                     </button>
-                </div>
 
+                    {canManageAgenda && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setIsConfigOpen(true)}
+                                disabled={loading || actionLoading}
+                                className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 transition disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                ⚙️ Horarios, Almuerzo y Salas
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleAutoGenerateClick}
+                                disabled={
+                                    loading ||
+                                    actionLoading ||
+                                    activeRooms.length === 0 ||
+                                    eligibleArticles.length === 0
+                                }
+                                title={
+                                    activeRooms.length === 0
+                                        ? 'Configura al menos una sala activa para sugerir la agenda'
+                                        : eligibleArticles.length === 0
+                                        ? 'No hay artículos con aval pendientes de programar'
+                                        : 'Generar propuesta automática de agenda'
+                                }
+                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                ✨ Sugerir Agenda Automática
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => handleOpenCreateSession()}
+                                disabled={loading || actionLoading || activeRooms.length === 0}
+                                title={
+                                    activeRooms.length === 0
+                                        ? 'Configura al menos una sala activa para crear sesiones'
+                                        : 'Crear nueva sesión temática'
+                                }
+                                className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                + Nueva Sesión
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handlePublishClick}
+                                disabled={loading || actionLoading || !canPublishAgenda}
+                                title={
+                                    !canPublishAgenda
+                                        ? 'Debes programar al menos una ponencia antes de publicar la agenda'
+                                        : 'Publicar agenda oficial y notificar a los autores'
+                                }
+                                className="rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                📢 Publicar Agenda
+                            </button>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {loading ? (
+                <AgendaSkeleton />
+            ) : showDraftBanner ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-10 text-center shadow-xs">
                     <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-amber-100 text-2xl">
                         🗓️
@@ -577,147 +714,9 @@ export default function Agenda() {
                         El Comité Científico se encuentra organizando las sesiones por línea temática, salas y horarios de presentación. Recibirás una notificación por correo electrónico tan pronto como la agenda oficial sea publicada.
                     </p>
                 </div>
-            </div>
-        );
-    }
-
-    // =========================================================================
-    // VISTA PRINCIPAL (COMITÉ / ADMIN, O AUTOR CON AGENDA PUBLICADA)
-    // =========================================================================
-    return (
-        <div className="flex flex-col gap-6 transition-opacity duration-200">
-            {/* Cabecera con Badge de Estado y Acciones */}
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <h2 className="text-2xl font-bold text-gray-800">
-                            Agenda de la Conferencia
-                        </h2>
-                        <span
-                            data-testid="agenda-status-badge"
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
-                                isPublished
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                                    : 'border-amber-300 bg-amber-50 text-amber-800'
-                            }`}
-                        >
-                            <span
-                                className={`size-2 rounded-full ${
-                                    isPublished ? 'bg-emerald-500' : 'bg-amber-500'
-                                }`}
-                            />
-                            {isPublished ? 'Publicada' : 'Borrador'}
-                        </span>
-                        {!canManageAgenda && myPresentationsCount > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                                ⭐ Tienes {myPresentationsCount} ponencia(s) programada(s)
-                            </span>
-                        )}
-                    </div>
-                    <p className="mt-1 text-sm text-gray-500">
-                        Fechas:{' '}
-                        <strong>
-                            {hasDatesDefined
-                                ? `${config.start_date} a ${config.end_date}`
-                                : 'Sin definir'}
-                        </strong>{' '}
-                        · Jornada:{' '}
-                        <strong>
-                            {hasDailyTimeDefined
-                                ? `${formatTime(config.daily_start_time)} - ${formatTime(config.daily_end_time)}`
-                                : 'Sin definir'}
-                        </strong>
-                        {hasLunchTimeDefined && (
-                            <>
-                                {' '}
-                                · Almuerzo: <strong>{lunchStart} - {lunchEnd}</strong>
-                            </>
-                        )}{' '}
-                        · Duración por ponencia: <strong>{config?.presentation_duration_minutes || 45} min</strong>
-                        {config?.published_at && (
-                            <span className="ml-2 text-xs text-gray-400">
-                                (Publicada el {new Date(config.published_at).toLocaleString()})
-                            </span>
-                        )}
-                    </p>
-                </div>
-
-                {/* Botones de Acción (Comité / Admin y Actualizar) */}
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => fetchOverview(true)}
-                        disabled={loading || actionLoading}
-                        title="Actualizar agenda"
-                        aria-label="Actualizar agenda"
-                        className="flex size-9 items-center justify-center rounded-lg border border-gray-300 bg-white text-base font-semibold text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-50"
-                    >
-                        <span className={loading ? 'animate-spin' : ''}>↻</span>
-                    </button>
-
-                    {canManageAgenda && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => setIsConfigOpen(true)}
-                                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 transition"
-                            >
-                                ⚙️ Horarios, Almuerzo y Salas
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={handleAutoGenerateClick}
-                                disabled={
-                                    actionLoading ||
-                                    activeRooms.length === 0 ||
-                                    eligibleArticles.length === 0
-                                }
-                                title={
-                                    activeRooms.length === 0
-                                        ? 'Configura al menos una sala activa para sugerir la agenda'
-                                        : eligibleArticles.length === 0
-                                        ? 'No hay artículos con aval pendientes de programar'
-                                        : 'Generar propuesta automática de agenda'
-                                }
-                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                ✨ Sugerir Agenda Automática
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => handleOpenCreateSession()}
-                                disabled={actionLoading || activeRooms.length === 0}
-                                title={
-                                    activeRooms.length === 0
-                                        ? 'Configura al menos una sala activa para crear sesiones'
-                                        : 'Crear nueva sesión temática'
-                                }
-                                className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                + Nueva Sesión
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={handlePublishClick}
-                                disabled={actionLoading || !canPublishAgenda}
-                                title={
-                                    !canPublishAgenda
-                                        ? 'Debes programar al menos una ponencia antes de publicar la agenda'
-                                        : 'Publicar agenda oficial y notificar a los autores'
-                                }
-                                className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                📢 Publicar Agenda
-                            </button>
-                        </>
-                    )}
-                </div>
-            </div>
-
-            {/* Pestañas por cada día de la conferencia + Filtros */}
+            ) : (
+                <>
+                    {/* Pestañas por cada día de la conferencia + Filtros */}
             <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     {/* Pestañas de Días o Texto Guía */}
@@ -1178,6 +1177,8 @@ export default function Agenda() {
                     )}
                 </div>
             </div>
+                </>
+            )}
 
             {/* Modales de Configuración y Gestión */}
             <ScheduleConfigModal

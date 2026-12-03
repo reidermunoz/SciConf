@@ -292,7 +292,7 @@ export default function Home() {
     const displayName = user?.first_name
         ? `${user.first_name} ${user.last_name || ""}`.trim()
         : user?.username || "Usuario";
-    const [summary, setSummary] = useState(null);
+    const [summaryState, setSummaryState] = useState({ data: null, role: null });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [agendaGrouping, setAgendaGrouping] = useState("room_and_day"); // 'room_and_day' | 'room' | 'day'
@@ -305,7 +305,7 @@ export default function Home() {
             }
             try {
                 const res = await getDashboardSummary(activeRole);
-                setSummary(res.data);
+                setSummaryState({ data: res.data, role: activeRole });
                 setError("");
                 if (isManual) {
                     toast.success("Indicadores actualizados");
@@ -327,7 +327,7 @@ export default function Home() {
         getDashboardSummary(activeRole)
             .then((res) => {
                 if (!ignore) {
-                    setSummary(res.data);
+                    setSummaryState({ data: res.data, role: activeRole });
                     setError("");
                 }
             })
@@ -345,6 +345,11 @@ export default function Home() {
             ignore = true;
         };
     }, [activeRole]);
+
+    const isWaitingForRole =
+        summaryState.data !== null && summaryState.role !== activeRole && !error;
+    const isFetching = loading || isWaitingForRole;
+    const summary = isWaitingForRole ? null : summaryState.data;
 
     const isCommitteeOrAdminView = summary
         ? summary.role_view === "ADMIN_COMMITTEE"
@@ -758,345 +763,6 @@ export default function Home() {
         };
     }, [agendaData, agendaGrouping]);
 
-    if (loading && !summary) {
-        return <DashboardSkeleton />;
-    }
-
-    if (error && !summary) {
-        return (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
-                <p className="text-sm font-semibold text-rose-700">{error}</p>
-                <button
-                    type="button"
-                    onClick={() => fetchSummary(true)}
-                    className="mt-4 rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600"
-                >
-                    Reintentar
-                </button>
-            </div>
-        );
-    }
-
-    // =========================================================================
-    // VISTA 1: ADMINISTRADOR / MIEMBRO DEL COMITÉ CIENTÍFICO
-    // (Tira compacta de fechas + 5 KPIs clicables + Grilla 2x2 con 4 gráficos)
-    // =========================================================================
-    if (isCommitteeOrAdminView) {
-        return (
-            <div className="flex flex-col gap-5 transition-opacity duration-200">
-                {/* Encabezado */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center gap-3.5">
-                        <Link
-                            to="/profile"
-                            title="Ir a Mi Perfil"
-                            className="shrink-0 rounded-full ring-2 ring-blue-100 transition hover:opacity-90"
-                        >
-                            <UserAvatar
-                                user={user}
-                                name={displayName}
-                                size="lg"
-                                variant="gradient"
-                            />
-                        </Link>
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <h2 className="text-2xl font-bold text-gray-800">
-                                    Hola, {displayName}
-                                </h2>
-                                <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-3 py-0.5 text-xs font-semibold text-brand-700">
-                                    {roleName || "Comité Científico / Administrador"}
-                                </span>
-                            </div>
-                            <p className="mt-1 truncate text-sm text-gray-500">
-                                Gestión general de postulaciones, evaluaciones del comité, avales y programación de la conferencia.
-                            </p>
-                        </div>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => fetchSummary(true)}
-                        disabled={loading}
-                        className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                        title="Actualizar métricas desde la base de datos"
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${loading ? "animate-spin text-brand-600" : ""}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
-                        <span>Actualizar métricas</span>
-                    </button>
-                </div>
-
-                {/* Tira compacta horizontal con las fechas límite vigentes */}
-                <DeadlinesCompactStrip deadlines={deadlines} />
-
-                {/* Fila superior con los 5 KPIs clicables */}
-                <section
-                    aria-label="Indicadores principales"
-                    className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5"
-                >
-                    <KpiCard
-                        title="Artículos Postulados"
-                        value={kpis.total_articles ?? 0}
-                        subtitle="Total activos en la conferencia"
-                        icon={DocumentIcon}
-                        accentClass="bg-brand-50 text-brand-500"
-                        to="/articles"
-                    />
-                    <KpiCard
-                        title="Tasa de Aceptación"
-                        value={`${kpis.acceptance_rate ?? 0}%`}
-                        subtitle={
-                            (kpis.evaluated_articles ?? 0) > 0
-                                ? `${kpis.accepted_articles ?? 0} aceptados de ${kpis.evaluated_articles} evaluados`
-                                : "Sin artículos con dictamen aún"
-                        }
-                        icon={ChartIcon}
-                        accentClass="bg-emerald-50 text-emerald-600"
-                        to="/articles"
-                    />
-                    <KpiCard
-                        title="Avance de Revisiones"
-                        value={`${kpis.completed_reviews ?? 0} / ${kpis.assigned_reviews ?? 0}`}
-                        subtitle={`${kpis.reviews_completion_rate ?? 0}% completado · ${kpis.pending_reviews ?? 0} pendientes`}
-                        icon={LayersIcon}
-                        accentClass="bg-blue-50 text-blue-600"
-                        to="/versions"
-                    />
-                    <KpiCard
-                        title="Artículos con Aval"
-                        value={kpis.endorsed_articles ?? 0}
-                        subtitle={`${kpis.presentation_endorsed_articles ?? 0} presentación · ${kpis.publication_endorsed_articles ?? 0} publicación`}
-                        icon={CalendarIcon}
-                        accentClass="bg-indigo-50 text-indigo-600"
-                        to="/agenda"
-                    />
-                    <KpiCard
-                        title="Jurados Activos"
-                        value={kpis.active_committee_members ?? 0}
-                        subtitle="Miembros activos del comité"
-                        icon={UsersIcon}
-                        accentClass="bg-amber-50 text-amber-600"
-                        to="/users"
-                    />
-                </section>
-
-                {/* Grilla 2x2 con los 4 gráficos interactivos */}
-                <section
-                    aria-label="Gráficos analíticos de la conferencia"
-                    className="grid grid-cols-1 gap-6 lg:grid-cols-2"
-                >
-                    {/* Gráfico 1: Conteo de artículos por estado */}
-                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-                        <div className="mb-4">
-                            <h3 className="text-base font-bold text-gray-800">
-                                Artículos por Estado
-                            </h3>
-                            <p className="text-xs text-gray-500">
-                                Distribución del flujo editorial desde postulación hasta aval de publicación.
-                            </p>
-                        </div>
-                        {totalStatusArticles === 0 ? (
-                            <div className="flex flex-1 items-center justify-center">
-                                <EmptyChartState
-                                    icon="📄"
-                                    title="Sin artículos postulados"
-                                    description="Aún no se han registrado artículos activos en la convocatoria actual."
-                                />
-                            </div>
-                        ) : (
-                            <div className="mt-auto">
-                                <Chart
-                                    type="bar"
-                                    height={280}
-                                    series={statusChartConfig.series}
-                                    options={statusChartConfig.options}
-                                />
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Gráfico 2: Conteo de artículos por línea temática */}
-                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-                        <div className="mb-4">
-                            <h3 className="text-base font-bold text-gray-800">
-                                Artículos por Línea Temática
-                            </h3>
-                            <p className="text-xs text-gray-500">
-                                Participación de envíos agrupada por área científica de la conferencia.
-                            </p>
-                        </div>
-                        {totalThematicArticles === 0 ? (
-                            <div className="flex flex-1 items-center justify-center">
-                                <EmptyChartState
-                                    icon="🧭"
-                                    title="Sin artículos por línea temática"
-                                    description="Los porcentajes por área temática aparecerán cuando se reciban postulaciones."
-                                />
-                            </div>
-                        ) : (
-                            <div className="mt-auto">
-                                <Chart
-                                    type="donut"
-                                    height={280}
-                                    series={thematicChartConfig.series}
-                                    options={thematicChartConfig.options}
-                                />
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Gráfico 3: Carga de evaluaciones por miembro del comité */}
-                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-                        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                                <h3 className="text-base font-bold text-gray-800">
-                                    Carga de Evaluaciones por Jurado
-                                </h3>
-                                <p className="text-xs text-gray-500">
-                                    Artículos asignados sobre el cupo máximo de 3 y evaluaciones ya emitidas.
-                                </p>
-                            </div>
-                            <span className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
-                                Cupo máx: 3 / jurado
-                            </span>
-                        </div>
-                        {workloadList.length === 0 ? (
-                            <div className="flex flex-1 items-center justify-center">
-                                <EmptyChartState
-                                    icon="👩‍⚖️"
-                                    title="No hay jurados activos registrados"
-                                    description="Registra miembros del comité científico para asignar y supervisar evaluaciones."
-                                />
-                            </div>
-                        ) : (kpis.assigned_reviews ?? 0) === 0 ? (
-                            <div className="flex flex-1 items-center justify-center">
-                                <EmptyChartState
-                                    icon="📋"
-                                    title="Sin evaluaciones asignadas aún"
-                                    description={`Hay ${workloadList.length} jurado(s) activo(s) con cupo completo disponible (0 / 3 artículos asignados).`}
-                                />
-                            </div>
-                        ) : (
-                            <div className="max-h-[360px] overflow-y-auto pr-1">
-                                <Chart
-                                    type="bar"
-                                    height={Math.max(260, workloadList.length * 46)}
-                                    series={workloadChartConfig.series}
-                                    options={workloadChartConfig.options}
-                                />
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Gráfico 4: Ponencias programadas en la agenda por sala y/o día */}
-                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-                        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <h3 className="text-base font-bold text-gray-800">
-                                        Ponencias Programadas en Agenda
-                                    </h3>
-                                    <span
-                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                            agendaData.agenda_status === "PUBLICADA"
-                                                ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                                                : "border-amber-300 bg-amber-50 text-amber-800"
-                                        }`}
-                                    >
-                                        {agendaData.agenda_status === "PUBLICADA"
-                                            ? "Publicada"
-                                            : "Borrador"}
-                                    </span>
-                                </div>
-                                <p className="text-xs text-gray-500">
-                                    Distribución de presentaciones por sala y día de la conferencia.
-                                </p>
-                            </div>
-
-                            {agendaData.total_scheduled > 0 && (
-                                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-[11px] font-semibold">
-                                    <button
-                                        type="button"
-                                        onClick={() => setAgendaGrouping("room_and_day")}
-                                        className={`rounded-md px-2 py-1 transition ${
-                                            agendaGrouping === "room_and_day"
-                                                ? "bg-white text-brand-600 shadow-2xs"
-                                                : "text-gray-600 hover:text-gray-900"
-                                        }`}
-                                    >
-                                        Sala y Día
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAgendaGrouping("room")}
-                                        className={`rounded-md px-2 py-1 transition ${
-                                            agendaGrouping === "room"
-                                                ? "bg-white text-brand-600 shadow-2xs"
-                                                : "text-gray-600 hover:text-gray-900"
-                                        }`}
-                                    >
-                                        Por Sala
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAgendaGrouping("day")}
-                                        className={`rounded-md px-2 py-1 transition ${
-                                            agendaGrouping === "day"
-                                                ? "bg-white text-brand-600 shadow-2xs"
-                                                : "text-gray-600 hover:text-gray-900"
-                                        }`}
-                                    >
-                                        Por Día
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-
-                        {(agendaData.total_scheduled ?? 0) === 0 ? (
-                            <div className="flex flex-1 items-center justify-center">
-                                <EmptyChartState
-                                    icon="🗓️"
-                                    title="Sin ponencias programadas en la agenda"
-                                    description={
-                                        agendaData.agenda_status === "BORRADOR"
-                                            ? "La agenda se encuentra en estado Borrador y aún no tiene bloques de ponencia asignados."
-                                            : "No hay ponencias asignadas en las sesiones de la conferencia."
-                                    }
-                                />
-                            </div>
-                        ) : (
-                            <div className="mt-auto">
-                                <Chart
-                                    type="bar"
-                                    height={280}
-                                    series={agendaChartConfig.series}
-                                    options={agendaChartConfig.options}
-                                />
-                            </div>
-                        )}
-                    </div>
-                </section>
-            </div>
-        );
-    }
-
-    // =========================================================================
-    // VISTA 2: AUTOR
-    // (Tira compacta de fechas + KPIs personales clicables + Gráfico + Tarjeta de fechas límite)
-    // =========================================================================
     const deadlineRows = [
         {
             key: "submissions",
@@ -1127,7 +793,7 @@ export default function Home() {
 
     return (
         <div className="flex flex-col gap-5 transition-opacity duration-200">
-            {/* Encabezado */}
+            {/* Encabezado siempre visible desde el primer instante */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3.5">
                     <Link
@@ -1148,11 +814,16 @@ export default function Home() {
                                 Hola, {displayName}
                             </h2>
                             <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-3 py-0.5 text-xs font-semibold text-brand-700">
-                                {roleName || "Autor"}
+                                {roleName ||
+                                    (isCommitteeOrAdminView
+                                        ? "Comité Científico / Administrador"
+                                        : "Autor")}
                             </span>
                         </div>
                         <p className="mt-1 truncate text-sm text-gray-500">
-                            Seguimiento del estado de tus envíos, evaluaciones recibidas y fechas límite de la conferencia.
+                            {isCommitteeOrAdminView
+                                ? "Gestión general de postulaciones, evaluaciones del comité, avales y programación de la conferencia."
+                                : "Seguimiento del estado de tus envíos, evaluaciones recibidas y fechas límite de la conferencia."}
                         </p>
                     </div>
                 </div>
@@ -1160,13 +831,13 @@ export default function Home() {
                 <button
                     type="button"
                     onClick={() => fetchSummary(true)}
-                    disabled={loading}
-                    className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                    title="Actualizar resumen desde la base de datos"
+                    disabled={isFetching}
+                    className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
+                    title="Actualizar métricas desde la base de datos"
                 >
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
-                        className={`size-4 ${loading ? "animate-spin text-brand-600" : ""}`}
+                        className={`size-4 ${isFetching ? "animate-spin text-brand-600" : ""}`}
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
@@ -1178,151 +849,421 @@ export default function Home() {
                             d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
                         />
                     </svg>
-                    <span>Actualizar resumen</span>
+                    <span>Actualizar</span>
                 </button>
             </div>
 
-            {/* Tira compacta horizontal con las fechas límite vigentes */}
-            <DeadlinesCompactStrip deadlines={deadlines} />
-
-            {/* Tarjetas de resumen personal clicables (KPIs de Autor) */}
-            <section
-                aria-label="Resumen personal de artículos"
-                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-            >
-                <KpiCard
-                    title="Mis Artículos"
-                    value={kpis.total_articles ?? 0}
-                    subtitle="Postulados como autor o coautor"
-                    icon={DocumentIcon}
-                    accentClass="bg-brand-50 text-brand-500"
-                    to="/articles"
-                />
-                <KpiCard
-                    title="En Revisión / Aceptados"
-                    value={kpis.in_review_or_accepted_articles ?? 0}
-                    subtitle={`${kpis.in_review_articles ?? 0} en revisión · ${kpis.accepted_articles ?? 0} aceptados`}
-                    icon={ChartIcon}
-                    accentClass="bg-emerald-50 text-emerald-600"
-                    to="/articles"
-                />
-                <KpiCard
-                    title="Artículos con Aval"
-                    value={kpis.endorsed_articles ?? 0}
-                    subtitle={`${kpis.presentation_endorsed_articles ?? 0} presentación · ${kpis.publication_endorsed_articles ?? 0} publicación`}
-                    icon={CalendarIcon}
-                    accentClass="bg-indigo-50 text-indigo-600"
-                    to="/agenda"
-                />
-                <KpiCard
-                    title="Evaluaciones Recibidas"
-                    value={kpis.reviews_received ?? 0}
-                    subtitle={`De ${kpis.assigned_reviews ?? 0} revisiones asignadas (par ciego)`}
-                    icon={LayersIcon}
-                    accentClass="bg-blue-50 text-blue-600"
-                    to="/versions"
-                />
-            </section>
-
-            {/* Gráfico de estado de envíos + Tarjeta de fechas límite vigentes */}
-            <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* Gráfico de distribución por estado de sus propios artículos */}
-                <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-7">
-                    <div className="mb-4">
-                        <h3 className="text-base font-bold text-gray-800">
-                            Estado de Mis Artículos
-                        </h3>
-                        <p className="text-xs text-gray-500">
-                            Distribución actual de tus postulaciones en el proceso de evaluación y avales.
-                        </p>
-                    </div>
-
-                    {totalStatusArticles === 0 ? (
-                        <div className="flex flex-1 items-center justify-center">
-                            <EmptyChartState
-                                icon="📝"
-                                title="Aún no tienes artículos registrados"
-                                description="Cuando postules un artículo o seas registrado como coautor, verás aquí su evolución por estado."
-                            />
-                        </div>
-                    ) : (
-                        <div className="mt-auto">
-                            <Chart
-                                type="bar"
-                                height={300}
-                                series={statusChartConfig.series}
-                                options={statusChartConfig.options}
-                            />
-                        </div>
-                    )}
+            {isFetching ? (
+                <DashboardSkeleton isAuthor={!isCommitteeOrAdminView} />
+            ) : error && !summary ? (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
+                    <p className="text-sm font-semibold text-rose-700">{error}</p>
+                    <button
+                        type="button"
+                        onClick={() => fetchSummary(true)}
+                        className="mt-4 rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600"
+                    >
+                        Reintentar
+                    </button>
                 </div>
+            ) : isCommitteeOrAdminView ? (
+                <>
+                    {/* Tira compacta horizontal con las fechas límite vigentes */}
+                    <DeadlinesCompactStrip deadlines={deadlines} />
 
-                {/* Tarjeta con próximos vencimientos y fechas límite vigentes */}
-                <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-5">
-                    <div className="mb-4">
-                        <h3 className="text-base font-bold text-gray-800">
-                            Fechas Límite y Cronograma Vigente
-                        </h3>
-                        <p className="text-xs text-gray-500">
-                            Plazos oficiales configurados para el ciclo de la conferencia.
-                        </p>
-                    </div>
+                    {/* Fila superior con los 5 KPIs clicables */}
+                    <section
+                        aria-label="Indicadores principales"
+                        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5"
+                    >
+                        <KpiCard
+                            title="Artículos Postulados"
+                            value={kpis.total_articles ?? 0}
+                            subtitle="Total activos en la conferencia"
+                            icon={DocumentIcon}
+                            accentClass="bg-brand-50 text-brand-500"
+                            to="/articles"
+                        />
+                        <KpiCard
+                            title="Tasa de Aceptación"
+                            value={`${kpis.acceptance_rate ?? 0}%`}
+                            subtitle={
+                                (kpis.evaluated_articles ?? 0) > 0
+                                    ? `${kpis.accepted_articles ?? 0} aceptados de ${kpis.evaluated_articles} evaluados`
+                                    : "Sin artículos con dictamen aún"
+                            }
+                            icon={ChartIcon}
+                            accentClass="bg-emerald-50 text-emerald-600"
+                            to="/articles"
+                        />
+                        <KpiCard
+                            title="Avance de Revisiones"
+                            value={`${kpis.completed_reviews ?? 0} / ${kpis.assigned_reviews ?? 0}`}
+                            subtitle={`${kpis.reviews_completion_rate ?? 0}% completado · ${kpis.pending_reviews ?? 0} pendientes`}
+                            icon={LayersIcon}
+                            accentClass="bg-blue-50 text-blue-600"
+                            to="/versions"
+                        />
+                        <KpiCard
+                            title="Artículos con Aval"
+                            value={kpis.endorsed_articles ?? 0}
+                            subtitle={`${kpis.presentation_endorsed_articles ?? 0} presentación · ${kpis.publication_endorsed_articles ?? 0} publicación`}
+                            icon={CalendarIcon}
+                            accentClass="bg-indigo-50 text-indigo-600"
+                            to="/agenda"
+                        />
+                        <KpiCard
+                            title="Jurados Activos"
+                            value={kpis.active_committee_members ?? 0}
+                            subtitle="Miembros activos del comité"
+                            icon={UsersIcon}
+                            accentClass="bg-amber-50 text-amber-600"
+                            to="/users"
+                        />
+                    </section>
 
-                    <div className="flex flex-1 flex-col justify-between gap-3">
-                        <ul className="flex flex-col gap-3">
-                            {deadlineRows.map((item) => (
-                                <li
-                                    key={item.key}
-                                    className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5"
-                                >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <p className="text-sm font-semibold text-gray-800">
-                                            {item.title}
-                                        </p>
-                                        <span
-                                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${item.status.badgeCls}`}
-                                        >
-                                            {item.status.label}
-                                        </span>
-                                    </div>
-                                    <p className="mt-1 text-xs text-gray-500">
-                                        {item.description}
+                    {/* Grilla 2x2 con los 4 gráficos interactivos */}
+                    <section
+                        aria-label="Gráficos analíticos de la conferencia"
+                        className="grid grid-cols-1 gap-6 lg:grid-cols-2"
+                    >
+                        {/* Gráfico 1: Conteo de artículos por estado */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                            <div className="mb-4">
+                                <h3 className="text-base font-bold text-gray-800">
+                                    Artículos por Estado
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    Distribución del flujo editorial desde postulación hasta aval de publicación.
+                                </p>
+                            </div>
+                            {totalStatusArticles === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="📄"
+                                        title="Sin artículos postulados"
+                                        description="Aún no se han registrado artículos activos en la convocatoria actual."
+                                    />
+                                </div>
+                            ) : (
+                                <div className="mt-auto">
+                                    <Chart
+                                        type="bar"
+                                        height={280}
+                                        series={statusChartConfig.series}
+                                        options={statusChartConfig.options}
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Gráfico 2: Conteo de artículos por línea temática */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                            <div className="mb-4">
+                                <h3 className="text-base font-bold text-gray-800">
+                                    Artículos por Línea Temática
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    Participación de envíos agrupada por área científica de la conferencia.
+                                </p>
+                            </div>
+                            {totalThematicArticles === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="🧭"
+                                        title="Sin artículos por línea temática"
+                                        description="Los porcentajes por área temática aparecerán cuando se reciban postulaciones."
+                                    />
+                                </div>
+                            ) : (
+                                <div className="mt-auto">
+                                    <Chart
+                                        type="donut"
+                                        height={280}
+                                        series={thematicChartConfig.series}
+                                        options={thematicChartConfig.options}
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Gráfico 3: Carga de evaluaciones por miembro del comité */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                    <h3 className="text-base font-bold text-gray-800">
+                                        Carga de Evaluaciones por Jurado
+                                    </h3>
+                                    <p className="text-xs text-gray-500">
+                                        Artículos asignados sobre el cupo máximo de 3 y evaluaciones ya emitidas.
                                     </p>
-                                    <p className="mt-2 text-xs font-bold text-gray-700">
-                                        📅 {formatDateTime(item.dateValue)}
-                                    </p>
-                                </li>
-                            ))}
-                        </ul>
-
-                        {/* Rango de fechas del evento */}
-                        <div className="mt-1 rounded-xl border border-brand-200 bg-brand-50/60 p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs font-bold uppercase tracking-wider text-brand-700">
-                                    Fechas del Evento (Conferencia)
-                                </span>
-                                <span
-                                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                                        deadlines.agenda_status === "PUBLICADA"
-                                            ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                                            : "border-amber-300 bg-amber-50 text-amber-800"
-                                    }`}
-                                >
-                                    Agenda:{" "}
-                                    {deadlines.agenda_status === "PUBLICADA"
-                                        ? "Publicada"
-                                        : "En borrador"}
+                                </div>
+                                <span className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
+                                    Cupo máx: 3 / jurado
                                 </span>
                             </div>
-                            <p className="mt-1.5 text-sm font-bold text-gray-900">
-                                {hasConferenceRange
-                                    ? `${formatDateOnly(deadlines.conference_start_date)} — ${formatDateOnly(deadlines.conference_end_date)}`
-                                    : "Fechas del evento por confirmar"}
-                            </p>
+                            {workloadList.length === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="👩‍⚖️"
+                                        title="No hay jurados activos registrados"
+                                        description="Registra miembros del comité científico para asignar y supervisar evaluaciones."
+                                    />
+                                </div>
+                            ) : (kpis.assigned_reviews ?? 0) === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="📋"
+                                        title="Sin evaluaciones asignadas aún"
+                                        description={`Hay ${workloadList.length} jurado(s) activo(s) con cupo completo disponible (0 / 3 artículos asignados).`}
+                                    />
+                                </div>
+                            ) : (
+                                <div className="max-h-[360px] overflow-y-auto pr-1">
+                                    <Chart
+                                        type="bar"
+                                        height={Math.max(260, workloadList.length * 46)}
+                                        series={workloadChartConfig.series}
+                                        options={workloadChartConfig.options}
+                                    />
+                                </div>
+                            )}
                         </div>
-                    </div>
-                </div>
-            </section>
+
+                        {/* Gráfico 4: Ponencias programadas en la agenda por sala y/o día */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-base font-bold text-gray-800">
+                                            Ponencias Programadas en Agenda
+                                        </h3>
+                                        <span
+                                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                                agendaData.agenda_status === "PUBLICADA"
+                                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                                    : "border-amber-300 bg-amber-50 text-amber-800"
+                                            }`}
+                                        >
+                                            {agendaData.agenda_status === "PUBLICADA"
+                                                ? "Publicada"
+                                                : "Borrador"}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-gray-500">
+                                        Distribución de presentaciones por sala y día de la conferencia.
+                                    </p>
+                                </div>
+
+                                {agendaData.total_scheduled > 0 && (
+                                    <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-[11px] font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAgendaGrouping("room_and_day")}
+                                            className={`rounded-md px-2 py-1 transition ${
+                                                agendaGrouping === "room_and_day"
+                                                    ? "bg-white text-brand-600 shadow-2xs"
+                                                    : "text-gray-600 hover:text-gray-900"
+                                            }`}
+                                        >
+                                            Sala y Día
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAgendaGrouping("room")}
+                                            className={`rounded-md px-2 py-1 transition ${
+                                                agendaGrouping === "room"
+                                                    ? "bg-white text-brand-600 shadow-2xs"
+                                                    : "text-gray-600 hover:text-gray-900"
+                                            }`}
+                                        >
+                                            Por Sala
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAgendaGrouping("day")}
+                                            className={`rounded-md px-2 py-1 transition ${
+                                                agendaGrouping === "day"
+                                                    ? "bg-white text-brand-600 shadow-2xs"
+                                                    : "text-gray-600 hover:text-gray-900"
+                                            }`}
+                                        >
+                                            Por Día
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {(agendaData.total_scheduled ?? 0) === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="🗓️"
+                                        title="Sin ponencias programadas en la agenda"
+                                        description={
+                                            agendaData.agenda_status === "BORRADOR"
+                                                ? "La agenda se encuentra en estado Borrador y aún no tiene bloques de ponencia asignados."
+                                                : "No hay ponencias asignadas en las sesiones de la conferencia."
+                                        }
+                                    />
+                                </div>
+                            ) : (
+                                <div className="mt-auto">
+                                    <Chart
+                                        type="bar"
+                                        height={280}
+                                        series={agendaChartConfig.series}
+                                        options={agendaChartConfig.options}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                </>
+            ) : (
+                <>
+                    {/* Tira compacta horizontal con las fechas límite vigentes */}
+                    <DeadlinesCompactStrip deadlines={deadlines} />
+
+                    {/* Tarjetas de resumen personal clicables (KPIs de Autor) */}
+                    <section
+                        aria-label="Resumen personal de artículos"
+                        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                    >
+                        <KpiCard
+                            title="Mis Artículos"
+                            value={kpis.total_articles ?? 0}
+                            subtitle="Postulados como autor o coautor"
+                            icon={DocumentIcon}
+                            accentClass="bg-brand-50 text-brand-500"
+                            to="/articles"
+                        />
+                        <KpiCard
+                            title="En Revisión / Aceptados"
+                            value={kpis.in_review_or_accepted_articles ?? 0}
+                            subtitle={`${kpis.in_review_articles ?? 0} en revisión · ${kpis.accepted_articles ?? 0} aceptados`}
+                            icon={ChartIcon}
+                            accentClass="bg-emerald-50 text-emerald-600"
+                            to="/articles"
+                        />
+                        <KpiCard
+                            title="Artículos con Aval"
+                            value={kpis.endorsed_articles ?? 0}
+                            subtitle={`${kpis.presentation_endorsed_articles ?? 0} presentación · ${kpis.publication_endorsed_articles ?? 0} publicación`}
+                            icon={CalendarIcon}
+                            accentClass="bg-indigo-50 text-indigo-600"
+                            to="/agenda"
+                        />
+                        <KpiCard
+                            title="Evaluaciones Recibidas"
+                            value={kpis.reviews_received ?? 0}
+                            subtitle={`De ${kpis.assigned_reviews ?? 0} revisiones asignadas (par ciego)`}
+                            icon={LayersIcon}
+                            accentClass="bg-blue-50 text-blue-600"
+                            to="/versions"
+                        />
+                    </section>
+
+                    {/* Gráfico de estado de envíos + Tarjeta de fechas límite vigentes */}
+                    <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        {/* Gráfico de distribución por estado de sus propios artículos */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-7">
+                            <div className="mb-4">
+                                <h3 className="text-base font-bold text-gray-800">
+                                    Estado de Mis Artículos
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    Distribución actual de tus postulaciones en el proceso de evaluación y avales.
+                                </p>
+                            </div>
+
+                            {totalStatusArticles === 0 ? (
+                                <div className="flex flex-1 items-center justify-center">
+                                    <EmptyChartState
+                                        icon="📝"
+                                        title="Aún no tienes artículos registrados"
+                                        description="Cuando postules un artículo o seas registrado como coautor, verás aquí su evolución por estado."
+                                    />
+                                </div>
+                            ) : (
+                                <div className="mt-auto">
+                                    <Chart
+                                        type="bar"
+                                        height={300}
+                                        series={statusChartConfig.series}
+                                        options={statusChartConfig.options}
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Tarjeta con próximos vencimientos y fechas límite vigentes */}
+                        <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-5">
+                            <div className="mb-4">
+                                <h3 className="text-base font-bold text-gray-800">
+                                    Fechas Límite y Cronograma Vigente
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    Plazos oficiales configurados para el ciclo de la conferencia.
+                                </p>
+                            </div>
+
+                            <div className="flex flex-1 flex-col justify-between gap-3">
+                                <ul className="flex flex-col gap-3">
+                                    {deadlineRows.map((item) => (
+                                        <li
+                                            key={item.key}
+                                            className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <p className="text-sm font-semibold text-gray-800">
+                                                    {item.title}
+                                                </p>
+                                                <span
+                                                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${item.status.badgeCls}`}
+                                                >
+                                                    {item.status.label}
+                                                </span>
+                                            </div>
+                                            <p className="mt-1 text-xs text-gray-500">
+                                                {item.description}
+                                            </p>
+                                            <p className="mt-2 text-xs font-bold text-gray-700">
+                                                📅 {formatDateTime(item.dateValue)}
+                                            </p>
+                                        </li>
+                                    ))}
+                                </ul>
+
+                                {/* Rango de fechas del evento */}
+                                <div className="mt-1 rounded-xl border border-brand-200 bg-brand-50/60 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-xs font-bold uppercase tracking-wider text-brand-700">
+                                            Fechas del Evento (Conferencia)
+                                        </span>
+                                        <span
+                                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                                                deadlines.agenda_status === "PUBLICADA"
+                                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                                    : "border-amber-300 bg-amber-50 text-amber-800"
+                                            }`}
+                                        >
+                                            Agenda:{" "}
+                                            {deadlines.agenda_status === "PUBLICADA"
+                                                ? "Publicada"
+                                                : "En borrador"}
+                                        </span>
+                                    </div>
+                                    <p className="mt-1.5 text-sm font-bold text-gray-900">
+                                        {hasConferenceRange
+                                            ? `${formatDateOnly(deadlines.conference_start_date)} — ${formatDateOnly(deadlines.conference_end_date)}`
+                                            : "Fechas del evento por confirmar"}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </>
+            )}
         </div>
     );
 }

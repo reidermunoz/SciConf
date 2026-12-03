@@ -115,25 +115,13 @@ export function TableSkeleton({
     return <>{renderRows()}</>;
 }
 
-export function DashboardSkeleton() {
-    const kpiIndices = [0, 1, 2, 3, 4];
+export function DashboardSkeleton({ isAuthor = false }) {
+    const kpiIndices = isAuthor ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
     const chartIndices = [0, 1, 2, 3];
 
     return (
         <div className="flex flex-col gap-5">
-            {/* Encabezado simulado */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-2">
-                    <div className="flex items-center gap-2.5">
-                        <div className="h-7 w-48 animate-pulse rounded-md bg-slate-200/70" />
-                        <div className="h-5 w-28 animate-pulse rounded-full bg-slate-200/70" />
-                    </div>
-                    <div className="h-3.5 w-80 max-w-full animate-pulse rounded-md bg-slate-200/60" />
-                </div>
-                <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-200/70" />
-            </div>
-
-            {/* Tira compacta de fechas límite */}
+            {/* Barra resumen de 4 fechas del cronograma */}
             <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
                 {[0, 1, 2, 3].map((i) => (
                     <div
@@ -149,8 +137,12 @@ export function DashboardSkeleton() {
                 ))}
             </div>
 
-            {/* Grilla de 5 tarjetas KPI */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            {/* Fila de tarjetas KPI (4 para Autor, 5 para Admin / Comité) */}
+            <div
+                className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+                    isAuthor ? "lg:grid-cols-4" : "xl:grid-cols-5"
+                }`}
+            >
                 {kpiIndices.map((i) => (
                     <div
                         key={i}
@@ -170,41 +162,80 @@ export function DashboardSkeleton() {
                 ))}
             </div>
 
-            {/* Grilla de tarjetas de gráficos */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {chartIndices.map((i) => (
-                    <div
-                        key={i}
-                        className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm"
-                    >
+            {/* Contenedores inferiores de gráficos y cronograma vigente */}
+            {isAuthor ? (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-7">
                         <div className="mb-4 space-y-2">
-                            <div className="h-4 w-48 animate-pulse rounded-md bg-slate-200/70" />
+                            <div className="h-4 w-44 animate-pulse rounded-md bg-slate-200/70" />
                             <div className="h-3 w-72 max-w-full animate-pulse rounded-md bg-slate-200/50" />
                         </div>
-                        <div className="flex h-64 items-end justify-around gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-6">
+                        <div className="flex h-72 items-end justify-around gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-6">
                             <div className="h-24 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
-                            <div className="h-40 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                            <div className="h-44 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
                             <div className="h-32 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
-                            <div className="h-48 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                            <div className="h-52 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
                             <div className="h-28 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
                         </div>
                     </div>
-                ))}
-            </div>
+                    <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm lg:col-span-5">
+                        <div className="mb-4 space-y-2">
+                            <div className="h-4 w-52 animate-pulse rounded-md bg-slate-200/70" />
+                            <div className="h-3 w-64 max-w-full animate-pulse rounded-md bg-slate-200/50" />
+                        </div>
+                        <div className="flex flex-col gap-3">
+                            {[0, 1, 2].map((i) => (
+                                <div
+                                    key={i}
+                                    className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="h-4 w-44 animate-pulse rounded-md bg-slate-200/70" />
+                                        <div className="h-5 w-20 animate-pulse rounded-full bg-slate-200/70" />
+                                    </div>
+                                    <div className="h-3 w-60 max-w-full animate-pulse rounded-md bg-slate-200/50" />
+                                    <div className="h-3.5 w-36 animate-pulse rounded-md bg-slate-200/70" />
+                                </div>
+                            ))}
+                            <div className="mt-1 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+                                <div className="flex items-center justify-between">
+                                    <div className="h-3 w-36 animate-pulse rounded-md bg-slate-200/70" />
+                                    <div className="h-5 w-24 animate-pulse rounded-full bg-slate-200/70" />
+                                </div>
+                                <div className="h-4 w-44 animate-pulse rounded-md bg-slate-200/70" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                    {chartIndices.map((i) => (
+                        <div
+                            key={i}
+                            className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm"
+                        >
+                            <div className="mb-4 space-y-2">
+                                <div className="h-4 w-48 animate-pulse rounded-md bg-slate-200/70" />
+                                <div className="h-3 w-72 max-w-full animate-pulse rounded-md bg-slate-200/50" />
+                            </div>
+                            <div className="flex h-64 items-end justify-around gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-6">
+                                <div className="h-24 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                                <div className="h-40 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                                <div className="h-32 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                                <div className="h-48 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                                <div className="h-28 w-10 animate-pulse rounded-t-md bg-slate-200/70" />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }
 
 export function ProfileSkeleton() {
     return (
-        <div className="mx-auto max-w-6xl">
-            {/* Encabezado */}
-            <div className="mb-6 space-y-2">
-                <div className="h-7 w-36 animate-pulse rounded-md bg-slate-200/70" />
-                <div className="h-4 w-96 max-w-full animate-pulse rounded-md bg-slate-200/60" />
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
                 {/* Columna Izquierda (1/3): Avatar y Roles */}
                 <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-1">
                     <div className="flex flex-col items-center border-b border-slate-100 pb-6">
@@ -272,7 +303,6 @@ export function ProfileSkeleton() {
                         </div>
                     </div>
                 </div>
-            </div>
         </div>
     );
 }
@@ -280,22 +310,6 @@ export function ProfileSkeleton() {
 export function AgendaSkeleton() {
     return (
         <div className="flex flex-col gap-6">
-            {/* Cabecera */}
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-2">
-                    <div className="flex items-center gap-2.5">
-                        <div className="h-7 w-64 animate-pulse rounded-md bg-slate-200/70" />
-                        <div className="h-6 w-24 animate-pulse rounded-full bg-slate-200/70" />
-                    </div>
-                    <div className="h-4 w-96 max-w-full animate-pulse rounded-md bg-slate-200/60" />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    <div className="h-9 w-9 animate-pulse rounded-lg bg-slate-200/70" />
-                    <div className="h-9 w-44 animate-pulse rounded-lg bg-slate-200/70" />
-                    <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-200/70" />
-                </div>
-            </div>
-
             {/* Fila de días y filtros */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
