@@ -19,6 +19,7 @@ import SessionModal from '../../components/agenda/SessionModal';
 import SlotModal from '../../components/agenda/SlotModal';
 import { AgendaSkeleton } from '../../components/ui/Skeletons';
 import UserAvatar from '../../components/ui/UserAvatar';
+import Tooltip from '../../components/ui/Tooltip';
 
 const formatTime = (timeStr) => {
     if (!timeStr) return '';
@@ -608,30 +609,35 @@ export default function Agenda() {
 
                 {/* Botones de Acción (visibles desde el inicio) */}
                 <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => fetchOverview(true)}
-                        disabled={loading || actionLoading}
-                        title="Actualizar agenda"
-                        aria-label="Actualizar agenda"
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
+                    <Tooltip
+                        text="Actualizar agenda"
+                        position="bottom"
+                        align={canManageAgenda ? 'center' : 'right'}
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
+                        <button
+                            type="button"
+                            onClick={() => fetchOverview(true)}
+                            disabled={loading || actionLoading}
+                            aria-label="Actualizar agenda"
+                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
                         >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
-                        <span>Actualizar</span>
-                    </button>
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                            >
+                                <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                />
+                            </svg>
+                            <span>Actualizar</span>
+                        </button>
+                    </Tooltip>
 
                     {canManageAgenda && (
                         <>
@@ -644,54 +650,69 @@ export default function Agenda() {
                                 ⚙️ Horarios, Almuerzo y Salas
                             </button>
 
-                            <button
-                                type="button"
-                                onClick={handleAutoGenerateClick}
-                                disabled={
-                                    loading ||
-                                    actionLoading ||
-                                    activeRooms.length === 0 ||
-                                    eligibleArticles.length === 0
-                                }
-                                title={
+                            <Tooltip
+                                text={
                                     activeRooms.length === 0
                                         ? 'Configura al menos una sala activa para sugerir la agenda'
                                         : eligibleArticles.length === 0
                                         ? 'No hay artículos con aval pendientes de programar'
                                         : 'Generar propuesta automática de agenda'
                                 }
-                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                position="bottom"
+                                align="center"
                             >
-                                ✨ Sugerir Agenda Automática
-                            </button>
+                                <button
+                                    type="button"
+                                    onClick={handleAutoGenerateClick}
+                                    disabled={
+                                        loading ||
+                                        actionLoading ||
+                                        activeRooms.length === 0 ||
+                                        eligibleArticles.length === 0
+                                    }
+                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    ✨ Sugerir Agenda Automática
+                                </button>
+                            </Tooltip>
 
-                            <button
-                                type="button"
-                                onClick={() => handleOpenCreateSession()}
-                                disabled={loading || actionLoading || activeRooms.length === 0}
-                                title={
+                            <Tooltip
+                                text={
                                     activeRooms.length === 0
                                         ? 'Configura al menos una sala activa para crear sesiones'
                                         : 'Crear nueva sesión temática'
                                 }
-                                className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                position="bottom"
+                                align="center"
                             >
-                                + Nueva Sesión
-                            </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenCreateSession()}
+                                    disabled={loading || actionLoading || activeRooms.length === 0}
+                                    className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    + Nueva Sesión
+                                </button>
+                            </Tooltip>
 
-                            <button
-                                type="button"
-                                onClick={handlePublishClick}
-                                disabled={loading || actionLoading || !canPublishAgenda}
-                                title={
+                            <Tooltip
+                                text={
                                     !canPublishAgenda
                                         ? 'Debes programar al menos una ponencia antes de publicar la agenda'
                                         : 'Publicar agenda oficial y notificar a los autores'
                                 }
-                                className="rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                position="bottom"
+                                align="right"
                             >
-                                📢 Publicar Agenda
-                            </button>
+                                <button
+                                    type="button"
+                                    onClick={handlePublishClick}
+                                    disabled={loading || actionLoading || !canPublishAgenda}
+                                    className="rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    📢 Publicar Agenda
+                                </button>
+                            </Tooltip>
                         </>
                     )}
                 </div>
@@ -979,30 +1000,33 @@ export default function Agenda() {
 
                                                 {canManageAgenda && (
                                                     <div className="flex items-center gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleOpenAssignSlot(sess, null)}
-                                                            className="rounded-lg bg-brand-50 border border-brand-200 px-2 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-100"
-                                                            title="Asignar artículo a esta sesión"
-                                                        >
-                                                            + Ponencia
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleOpenEditSession(sess)}
-                                                            className="rounded-lg p-1 text-xs text-blue-600 hover:bg-blue-50"
-                                                            title="Editar sesión"
-                                                        >
-                                                            ✏️
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleDeleteSession(sess)}
-                                                            className="rounded-lg p-1 text-xs text-rose-600 hover:bg-rose-50"
-                                                            title="Eliminar sesión"
-                                                        >
-                                                            🗑️
-                                                        </button>
+                                                        <Tooltip text="Asignar artículo a esta sesión" position="top" align="right">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenAssignSlot(sess, null)}
+                                                                className="rounded-lg bg-brand-50 border border-brand-200 px-2 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-100"
+                                                            >
+                                                                + Ponencia
+                                                            </button>
+                                                        </Tooltip>
+                                                        <Tooltip text="Editar sesión" position="top" align="right">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenEditSession(sess)}
+                                                                className="rounded-lg p-1 text-xs text-blue-600 hover:bg-blue-50"
+                                                            >
+                                                                ✏️
+                                                            </button>
+                                                        </Tooltip>
+                                                        <Tooltip text="Eliminar sesión" position="top" align="right">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteSession(sess)}
+                                                                className="rounded-lg p-1 text-xs text-rose-600 hover:bg-rose-50"
+                                                            >
+                                                                🗑️
+                                                            </button>
+                                                        </Tooltip>
                                                     </div>
                                                 )}
                                             </div>
@@ -1042,24 +1066,26 @@ export default function Agenda() {
 
                                                                     {canManageAgenda && (
                                                                         <div className="flex items-center gap-1">
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() =>
-                                                                                    handleOpenEditSlot(slot, sess)
-                                                                                }
-                                                                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-100/60"
-                                                                                title="Editar horario o ponente"
-                                                                            >
-                                                                                ✏️ Editar
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleDeleteSlot(slot)}
-                                                                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-100/60"
-                                                                                title="Eliminar asignación"
-                                                                            >
-                                                                                ✕ Quitar
-                                                                            </button>
+                                                                            <Tooltip text="Editar horario o ponente" position="top" align="right">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() =>
+                                                                                        handleOpenEditSlot(slot, sess)
+                                                                                    }
+                                                                                    className="rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-100/60"
+                                                                                >
+                                                                                    ✏️ Editar
+                                                                                </button>
+                                                                            </Tooltip>
+                                                                            <Tooltip text="Eliminar asignación" position="top" align="right">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleDeleteSlot(slot)}
+                                                                                    className="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-100/60"
+                                                                                >
+                                                                                    ✕ Quitar
+                                                                                </button>
+                                                                            </Tooltip>
                                                                         </div>
                                                                     )}
                                                                 </div>

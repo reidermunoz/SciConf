@@ -5,6 +5,7 @@ import { getUser, updateUser as updateUserApi } from "../../api/userApi";
 import PasswordInput from "../../components/common/PasswordInput";
 import { ProfileSkeleton } from "../../components/ui/Skeletons";
 import UserAvatar from "../../components/ui/UserAvatar";
+import Tooltip from "../../components/ui/Tooltip";
 
 /**
  * Recorta automáticamente la imagen al centro (1:1 cuadrado) y la ajusta a 256x256 px
@@ -464,26 +465,56 @@ export default function Profile() {
                                     className="hidden"
                                 />
 
-                                <div className="group relative">
-                                    <button
-                                        type="button"
-                                        onClick={() => fileInputRef.current?.click()}
-                                        disabled={uploadingAvatar}
-                                        title="Haz clic para cambiar tu foto de perfil"
-                                        className="relative flex size-16 items-center justify-center overflow-hidden rounded-2xl shadow-sm ring-4 ring-blue-50 transition focus:outline-none focus:ring-blue-300"
-                                    >
-                                        <UserAvatar
-                                            src={formData.avatar || user?.avatar}
-                                            name={displayName}
-                                            size="xl"
-                                            variant="gradient"
-                                            rounded="rounded-2xl"
-                                        />
+                                <div className="relative">
+                                    <Tooltip text="Haz clic para cambiar tu foto de perfil" position="bottom" align="center">
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputRef.current?.click()}
+                                            disabled={uploadingAvatar}
+                                            className="group/avatar relative flex size-16 items-center justify-center overflow-hidden rounded-2xl shadow-sm ring-4 ring-blue-50 transition focus:outline-none focus:ring-blue-300"
+                                        >
+                                            <UserAvatar
+                                                src={formData.avatar || user?.avatar}
+                                                name={displayName}
+                                                size="xl"
+                                                variant="gradient"
+                                                rounded="rounded-2xl"
+                                            />
 
-                                        {/* Capa interactiva al pasar el cursor */}
-                                        <span className="absolute inset-0 flex items-center justify-center bg-slate-900/45 opacity-0 transition-opacity group-hover:opacity-100">
+                                            {/* Capa interactiva al pasar el cursor */}
+                                            <span className="absolute inset-0 flex items-center justify-center bg-slate-900/45 opacity-0 transition-opacity group-hover/avatar:opacity-100">
+                                                <svg
+                                                    className="size-5 text-white"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    strokeWidth="2"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                                                    <circle cx="12" cy="13" r="4" />
+                                                </svg>
+                                            </span>
+                                        </button>
+                                    </Tooltip>
+
+                                    {/* Insignia de cámara en la esquina inferior derecha */}
+                                    <Tooltip
+                                        text="Subir o cambiar foto"
+                                        position="bottom"
+                                        align="center"
+                                        className="absolute -bottom-1.5 -right-1.5 inline-flex items-center"
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputRef.current?.click()}
+                                            disabled={uploadingAvatar}
+                                            className="flex size-6 items-center justify-center rounded-full border border-slate-200 bg-white text-blue-600 shadow-sm transition hover:bg-blue-50"
+                                        >
                                             <svg
-                                                className="size-5 text-white"
+                                                className="size-3.5"
                                                 viewBox="0 0 24 24"
                                                 fill="none"
                                                 stroke="currentColor"
@@ -495,31 +526,8 @@ export default function Profile() {
                                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
                                                 <circle cx="12" cy="13" r="4" />
                                             </svg>
-                                        </span>
-                                    </button>
-
-                                    {/* Insignia de cámara en la esquina inferior derecha */}
-                                    <button
-                                        type="button"
-                                        onClick={() => fileInputRef.current?.click()}
-                                        disabled={uploadingAvatar}
-                                        title="Subir o cambiar foto"
-                                        className="absolute -bottom-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-slate-200 bg-white text-blue-600 shadow-sm transition hover:bg-blue-50"
-                                    >
-                                        <svg
-                                            className="size-3.5"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            aria-hidden="true"
-                                        >
-                                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                                            <circle cx="12" cy="13" r="4" />
-                                        </svg>
-                                    </button>
+                                        </button>
+                                    </Tooltip>
                                 </div>
 
                                 <div className="mt-2.5 flex items-center gap-2">

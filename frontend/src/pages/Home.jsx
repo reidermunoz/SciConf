@@ -13,6 +13,7 @@ import {
 } from "../components/layout/icons";
 import { DashboardSkeleton } from "../components/ui/Skeletons";
 import UserAvatar from "../components/ui/UserAvatar";
+import Tooltip from "../components/ui/Tooltip";
 
 const STATUS_COLORS = {
     POSTULADO: "#64748b",
@@ -214,18 +215,27 @@ function DeadlinesCompactStrip({ deadlines }) {
             key: "submissions",
             label: "Postulación",
             value: formatShortDateTime(deadlines?.submissions_deadline),
+            fullValue: deadlines?.submissions_deadline
+                ? formatDateTime(deadlines.submissions_deadline)
+                : "Fecha límite de postulación sin definir",
             status: getDeadlineStatus(deadlines?.submissions_deadline),
         },
         {
             key: "corrections",
             label: "Correcciones",
             value: formatShortDateTime(deadlines?.corrections_deadline),
+            fullValue: deadlines?.corrections_deadline
+                ? formatDateTime(deadlines.corrections_deadline)
+                : "Fecha límite de correcciones sin definir",
             status: getDeadlineStatus(deadlines?.corrections_deadline),
         },
         {
             key: "final",
             label: "Versión Final",
             value: formatShortDateTime(deadlines?.final_deadline),
+            fullValue: deadlines?.final_deadline
+                ? formatDateTime(deadlines.final_deadline)
+                : "Fecha límite de versión final sin definir",
             status: getDeadlineStatus(deadlines?.final_deadline),
         },
     ];
@@ -233,6 +243,12 @@ function DeadlinesCompactStrip({ deadlines }) {
     const hasEventDates = Boolean(
         deadlines?.conference_start_date && deadlines?.conference_end_date
     );
+    const eventDatesText = hasEventDates
+        ? `${formatShortDateOnly(deadlines.conference_start_date)} — ${formatDateOnly(deadlines.conference_end_date)}`
+        : "Por confirmar";
+    const fullEventDatesText = hasEventDates
+        ? `${formatDateOnly(deadlines.conference_start_date)} — ${formatDateOnly(deadlines.conference_end_date)}`
+        : "Fechas del evento por confirmar";
     const isAgendaPublished = deadlines?.agenda_status === "PUBLICADA";
 
     return (
@@ -240,49 +256,59 @@ function DeadlinesCompactStrip({ deadlines }) {
             aria-label="Fechas límite vigentes de la conferencia"
             className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-sm sm:grid-cols-2 xl:grid-cols-4"
         >
-            {items.map((item) => (
-                <div
+            {items.map((item, idx) => (
+                <Tooltip
                     key={item.key}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-gray-50/80 px-3 py-2"
+                    text={item.fullValue}
+                    position="bottom"
+                    align={idx === 0 ? "left" : "center"}
+                    className="relative flex min-w-0 items-stretch"
                 >
+                    <div className="flex w-full items-center justify-between gap-2 rounded-xl bg-gray-50/80 px-3 py-2">
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                                {item.label}
+                            </p>
+                            <p className="truncate text-xs font-bold text-gray-800">
+                                {item.value}
+                            </p>
+                        </div>
+                        <span
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${item.status.badgeCls}`}
+                        >
+                            <span className={`size-1.5 rounded-full ${item.status.dotCls}`} />
+                            {item.status.label}
+                        </span>
+                    </div>
+                </Tooltip>
+            ))}
+
+            <Tooltip
+                text={fullEventDatesText}
+                position="bottom"
+                align="right"
+                className="relative flex min-w-0 items-stretch"
+            >
+                <div className="flex w-full items-center justify-between gap-2 rounded-xl bg-brand-50/60 px-3 py-2">
                     <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                            {item.label}
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">
+                            Fechas del Evento
                         </p>
-                        <p className="truncate text-xs font-bold text-gray-800">
-                            {item.value}
+                        <p className="truncate text-xs font-bold text-gray-900">
+                            {eventDatesText}
                         </p>
                     </div>
                     <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${item.status.badgeCls}`}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            isAgendaPublished
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                : "border-amber-300 bg-amber-50 text-amber-800"
+                        }`}
                     >
-                        <span className={`size-1.5 rounded-full ${item.status.dotCls}`} />
-                        {item.status.label}
+                        {isAgendaPublished ? "Agenda publicada" : "Agenda borrador"}
                     </span>
                 </div>
-            ))}
-
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-brand-50/60 px-3 py-2">
-                <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">
-                        Fechas del Evento
-                    </p>
-                    <p className="truncate text-xs font-bold text-gray-900">
-                        {hasEventDates
-                            ? `${formatShortDateOnly(deadlines.conference_start_date)} — ${formatDateOnly(deadlines.conference_end_date)}`
-                            : "Por confirmar"}
-                    </p>
-                </div>
-                <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        isAgendaPublished
-                            ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                            : "border-amber-300 bg-amber-50 text-amber-800"
-                    }`}
-                >
-                    {isAgendaPublished ? "Agenda publicada" : "Agenda borrador"}
-                </span>
-            </div>
+            </Tooltip>
         </section>
     );
 }
@@ -796,18 +822,19 @@ export default function Home() {
             {/* Encabezado siempre visible desde el primer instante */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3.5">
-                    <Link
-                        to="/profile"
-                        title="Ir a Mi Perfil"
-                        className="shrink-0 rounded-full ring-2 ring-blue-100 transition hover:opacity-90"
-                    >
-                        <UserAvatar
-                            user={user}
-                            name={displayName}
-                            size="lg"
-                            variant="gradient"
-                        />
-                    </Link>
+                    <Tooltip text="Ir a Mi Perfil" position="bottom" align="left">
+                        <Link
+                            to="/profile"
+                            className="shrink-0 rounded-full ring-2 ring-blue-100 transition hover:opacity-90"
+                        >
+                            <UserAvatar
+                                user={user}
+                                name={displayName}
+                                size="lg"
+                                variant="gradient"
+                            />
+                        </Link>
+                    </Tooltip>
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2.5">
                             <h2 className="text-2xl font-bold text-gray-800">
@@ -828,29 +855,30 @@ export default function Home() {
                     </div>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={() => fetchSummary(true)}
-                    disabled={isFetching}
-                    className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
-                    title="Actualizar métricas desde la base de datos"
-                >
-                    <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`size-4 ${isFetching ? "animate-spin text-brand-600" : ""}`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
+                <Tooltip text="Actualizar métricas desde la base de datos" position="bottom" align="right">
+                    <button
+                        type="button"
+                        onClick={() => fetchSummary(true)}
+                        disabled={isFetching}
+                        className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
                     >
-                        <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                        />
-                    </svg>
-                    <span>Actualizar</span>
-                </button>
+                        <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            className={`size-4 ${isFetching ? "animate-spin text-brand-600" : ""}`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                        >
+                            <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                            />
+                        </svg>
+                        <span>Actualizar</span>
+                    </button>
+                </Tooltip>
             </div>
 
             {isFetching ? (

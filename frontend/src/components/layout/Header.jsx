@@ -6,6 +6,7 @@ import useAuth, { ROLES } from "../../hooks/useAuth";
 import { getAgendaConfig } from "../../api/agendaApi";
 import ConfirmActionModal from "../common/ConfirmActionModal";
 import UserAvatar from "../ui/UserAvatar";
+import Tooltip from "../ui/Tooltip";
 
 const ROUTE_TITLES = {
     "/": "Inicio",
@@ -138,25 +139,30 @@ export default function Header({ onMenuClick }) {
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                         Conferencia {conferenceYear}
                     </span>
-                    <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                            isAgendaPublished
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : "border-amber-200 bg-amber-50 text-amber-800"
-                        }`}
-                        title={
+                    <Tooltip
+                        text={
                             isAgendaPublished
                                 ? "La agenda oficial de la conferencia está publicada"
                                 : "La agenda de la conferencia se encuentra en borrador"
                         }
+                        position="bottom"
+                        align="left"
                     >
                         <span
-                            className={`size-1.5 rounded-full ${
-                                isAgendaPublished ? "bg-emerald-500" : "bg-amber-500"
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                                isAgendaPublished
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                    : "border-amber-200 bg-amber-50 text-amber-800"
                             }`}
-                        />
-                        Agenda: {isAgendaPublished ? "Publicada" : "Borrador"}
-                    </span>
+                        >
+                            <span
+                                className={`size-1.5 rounded-full ${
+                                    isAgendaPublished ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
+                            />
+                            Agenda: {isAgendaPublished ? "Publicada" : "Borrador"}
+                        </span>
+                    </Tooltip>
                 </div>
             </div>
 
@@ -173,27 +179,28 @@ export default function Header({ onMenuClick }) {
 
                         {hasMultipleRoles ? (
                             <div ref={roleDropdownRef} className="relative mt-0.5 inline-block text-left">
-                                <button
-                                    type="button"
-                                    onClick={() => setRoleMenuOpen((prev) => !prev)}
-                                    title="Cambiar rol activo"
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${currentRoleStyle.badge}`}
-                                >
-                                    <span className={`size-1.5 rounded-full ${currentRoleStyle.dot}`} />
-                                    <span>{roleName || "Sin rol"}</span>
-                                    <svg
-                                        className={`size-3 transition-transform ${roleMenuOpen ? "rotate-180" : ""}`}
-                                        viewBox="0 0 20 20"
-                                        fill="currentColor"
-                                        aria-hidden="true"
+                                <Tooltip text="Cambiar rol activo" position="bottom" align="right">
+                                    <button
+                                        type="button"
+                                        onClick={() => setRoleMenuOpen((prev) => !prev)}
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${currentRoleStyle.badge}`}
                                     >
-                                        <path
-                                            fillRule="evenodd"
-                                            d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                                            clipRule="evenodd"
-                                        />
-                                    </svg>
-                                </button>
+                                        <span className={`size-1.5 rounded-full ${currentRoleStyle.dot}`} />
+                                        <span>{roleName || "Sin rol"}</span>
+                                        <svg
+                                            className={`size-3 transition-transform ${roleMenuOpen ? "rotate-180" : ""}`}
+                                            viewBox="0 0 20 20"
+                                            fill="currentColor"
+                                            aria-hidden="true"
+                                        >
+                                            <path
+                                                fillRule="evenodd"
+                                                d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                                                clipRule="evenodd"
+                                            />
+                                        </svg>
+                                    </button>
+                                </Tooltip>
 
                                 {roleMenuOpen && (
                                     <div className="absolute right-0 z-30 mt-1.5 w-56 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
@@ -237,23 +244,24 @@ export default function Header({ onMenuClick }) {
                         )}
                     </div>
 
-                    <Link
-                        to="/profile"
-                        title="Ir a Mi Perfil"
-                        className="rounded-full transition hover:opacity-90"
-                    >
-                        <UserAvatar
-                            user={user}
-                            name={displayName}
-                            size="md"
-                            variant="gradient"
-                            className="size-10"
-                        />
-                    </Link>
+                    <Tooltip text="Ir a Mi Perfil" position="bottom" align="right">
+                        <Link
+                            to="/profile"
+                            className="rounded-full transition hover:opacity-90"
+                        >
+                            <UserAvatar
+                                user={user}
+                                name={displayName}
+                                size="md"
+                                variant="gradient"
+                                className="size-10"
+                            />
+                        </Link>
+                    </Tooltip>
                 </div>
 
                 <div className="border-l border-slate-200 pl-4">
-                    <div className="group relative flex items-center">
+                    <Tooltip text="Cerrar sesión" position="bottom" align="right">
                         <button
                             type="button"
                             onClick={handleLogout}
@@ -275,13 +283,7 @@ export default function Header({ onMenuClick }) {
                                 <line x1="21" y1="12" x2="9" y2="12" />
                             </svg>
                         </button>
-                        <span
-                            role="tooltip"
-                            className="pointer-events-none invisible absolute right-0 top-full z-50 mt-2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
-                        >
-                            Cerrar sesión
-                        </span>
-                    </div>
+                    </Tooltip>
                 </div>
             </div>
 

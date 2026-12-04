@@ -4,6 +4,7 @@ import { loginUser, getCaptcha } from "../../api/userApi";
 import { updateAuthUser } from "../../hooks/useAuth";
 import PasswordInput from "../../components/common/PasswordInput";
 import AuthLayout from "../../components/layout/AuthLayout";
+import Tooltip from "../../components/ui/Tooltip";
 import UserAvatar from "../../components/ui/UserAvatar";
 
 const ROLE_DESCRIPTIONS = {
@@ -208,28 +209,30 @@ export default function LoginForm() {
                                 ) : (
                                     <div className="h-11 w-40 animate-pulse rounded-lg bg-gray-200" />
                                 )}
-                                <button
-                                    type="button"
-                                    onClick={loadCaptcha}
-                                    disabled={captchaLoading}
-                                    title="Generar nuevo código"
-                                    className="flex size-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-100 hover:text-brand-600"
-                                >
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        className={`size-5 ${captchaLoading ? "animate-spin" : ""}`}
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
+                                <Tooltip text="Generar nuevo código" position="bottom" align="center">
+                                    <button
+                                        type="button"
+                                        onClick={loadCaptcha}
+                                        disabled={captchaLoading}
+                                        aria-label="Generar nuevo código"
+                                        className="flex size-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-100 hover:text-brand-600"
                                     >
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            strokeWidth={2}
-                                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                        />
-                                    </svg>
-                                </button>
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            className={`size-5 ${captchaLoading ? "animate-spin" : ""}`}
+                                            fill="none"
+                                            viewBox="0 0 24 24"
+                                            stroke="currentColor"
+                                        >
+                                            <path
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                                strokeWidth={2}
+                                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                            />
+                                        </svg>
+                                    </button>
+                                </Tooltip>
                             </div>
                             <input
                                 id="captcha_input"

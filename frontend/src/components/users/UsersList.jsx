@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import toast from "react-hot-toast";
 import { getUsers, getRoles, deleteUser, updateUser } from "../../api/userApi";
 import useAuth, { ROLES, updateAuthUser } from "../../hooks/useAuth";
 import ConfirmActionModal from "../common/ConfirmActionModal";
 import { TableSkeleton } from "../ui/Skeletons";
 import UserAvatar from "../ui/UserAvatar";
+import Tooltip from "../ui/Tooltip";
 
 export default function UserList({ refreshTrigger, onLoadingChange }) {
     const { user: currentUser, isAdmin, isCommittee, canManageUsers, canChangeRoles } = useAuth();
@@ -16,6 +17,31 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     const [roleFilter, setRoleFilter] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
     const [openRoleMenuUserId, setOpenRoleMenuUserId] = useState(null);
+    const roleDropdownRef = useRef(null);
+
+    useEffect(() => {
+        if (openRoleMenuUserId === null) return;
+
+        const handleMouseDown = (event) => {
+            if (roleDropdownRef.current && !roleDropdownRef.current.contains(event.target)) {
+                setOpenRoleMenuUserId(null);
+            }
+        };
+
+        const handleKeyDown = (event) => {
+            if (event.key === "Escape") {
+                setOpenRoleMenuUserId(null);
+            }
+        };
+
+        document.addEventListener("mousedown", handleMouseDown);
+        document.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            document.removeEventListener("mousedown", handleMouseDown);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [openRoleMenuUserId]);
 
     // Estado del modal de edición
     const [editingUser, setEditingUser] = useState(null);
@@ -408,7 +434,10 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                             const names = userRoleNames(u.roles || []);
                                             const isOpen = openRoleMenuUserId === u.id;
                                             return (
-                                                <div className="relative">
+                                                <div
+                                                    ref={isOpen ? roleDropdownRef : null}
+                                                    className="relative"
+                                                >
                                                     <div className="flex flex-wrap items-center gap-1">
                                                         {names.length > 0 ? (
                                                             names.map((name) => (
@@ -425,14 +454,15 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                             </span>
                                                         )}
                                                         {canChangeRoles && canModifyTarget(u) && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setOpenRoleMenuUserId(isOpen ? null : u.id)}
-                                                                className="rounded-md border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
-                                                                title="Asignar roles"
-                                                            >
-                                                                {isOpen ? "Cerrar" : "▾"}
-                                                            </button>
+                                                            <Tooltip text="Asignar roles" position="top" align="center">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setOpenRoleMenuUserId(isOpen ? null : u.id)}
+                                                                    className="rounded-md border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                                                                >
+                                                                    {isOpen ? "Cerrar" : "▾"}
+                                                                </button>
+                                                            </Tooltip>
                                                         )}
                                                     </div>
                                                     {canChangeRoles && canModifyTarget(u) && isOpen && (
@@ -487,27 +517,29 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                 const isSelf = u.id === currentUser?.id;
                                                 return (
                                                     <div className="flex items-center justify-end gap-1">
-                                                        <button
-                                                            onClick={() => handleOpenEdit(u)}
-                                                            disabled={!allowed}
-                                                            aria-label="Editar usuario"
-                                                            title={!allowed ? "No puedes editar a un Administrador del Sistema" : "Editar usuario"}
-                                                            className={`rounded-lg p-1.5 transition ${
-                                                                !allowed
-                                                                    ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                    : "text-brand-600 hover:bg-brand-50"
-                                                            }`}
+                                                        <Tooltip
+                                                            text={!allowed ? "No puedes editar a un Administrador del Sistema" : "Editar usuario"}
+                                                            position="top"
+                                                            align="right"
                                                         >
-                                                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                <path d="M12 20h9" />
-                                                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                                            </svg>
-                                                        </button>
-                                                        <button
-                                                            onClick={() => handleToggleActive(u)}
-                                                            disabled={isSelf || !allowed}
-                                                            aria-label={u.is_active ? "Deshabilitar usuario" : "Habilitar usuario"}
-                                                            title={
+                                                            <button
+                                                                onClick={() => handleOpenEdit(u)}
+                                                                disabled={!allowed}
+                                                                aria-label="Editar usuario"
+                                                                className={`rounded-lg p-1.5 transition ${
+                                                                    !allowed
+                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
+                                                                        : "text-brand-600 hover:bg-brand-50"
+                                                                }`}
+                                                            >
+                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                    <path d="M12 20h9" />
+                                                                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                                                </svg>
+                                                            </button>
+                                                        </Tooltip>
+                                                        <Tooltip
+                                                            text={
                                                                 isSelf
                                                                     ? "No puedes deshabilitar tu propia cuenta"
                                                                     : !allowed
@@ -516,50 +548,63 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                                     ? "Deshabilitar usuario"
                                                                     : "Habilitar usuario"
                                                             }
-                                                            className={`rounded-lg p-1.5 transition ${
-                                                                isSelf || !allowed
-                                                                    ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                    : u.is_active
-                                                                    ? "text-amber-600 hover:bg-amber-50"
-                                                                    : "text-emerald-600 hover:bg-emerald-50"
-                                                            }`}
+                                                            position="top"
+                                                            align="right"
                                                         >
-                                                            {u.is_active ? (
-                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                    <circle cx="12" cy="12" r="9" />
-                                                                    <path d="m5.6 5.6 12.8 12.8" />
-                                                                </svg>
-                                                            ) : (
-                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                    <circle cx="12" cy="12" r="9" />
-                                                                    <path d="m9 12 2 2 4-4" />
-                                                                </svg>
-                                                            )}
-                                                        </button>
-                                                        <button
-                                                            onClick={() => handleDelete(u)}
-                                                            disabled={isSelf || !allowed}
-                                                            aria-label="Eliminar usuario"
-                                                            title={
+                                                            <button
+                                                                onClick={() => handleToggleActive(u)}
+                                                                disabled={isSelf || !allowed}
+                                                                aria-label={u.is_active ? "Deshabilitar usuario" : "Habilitar usuario"}
+                                                                className={`rounded-lg p-1.5 transition ${
+                                                                    isSelf || !allowed
+                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
+                                                                        : u.is_active
+                                                                        ? "text-amber-600 hover:bg-amber-50"
+                                                                        : "text-emerald-600 hover:bg-emerald-50"
+                                                                }`}
+                                                            >
+                                                                {u.is_active ? (
+                                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                        <circle cx="12" cy="12" r="9" />
+                                                                        <path d="m5.6 5.6 12.8 12.8" />
+                                                                    </svg>
+                                                                ) : (
+                                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                        <circle cx="12" cy="12" r="9" />
+                                                                        <path d="m9 12 2 2 4-4" />
+                                                                    </svg>
+                                                                )}
+                                                            </button>
+                                                        </Tooltip>
+                                                        <Tooltip
+                                                            text={
                                                                 isSelf
                                                                     ? "No puedes eliminar tu propia cuenta"
                                                                     : !allowed
                                                                     ? "No puedes eliminar a un Administrador del Sistema"
                                                                     : "Eliminar usuario"
                                                             }
-                                                            className={`rounded-lg p-1.5 transition ${
-                                                                isSelf || !allowed
-                                                                    ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                    : "text-red-600 hover:bg-red-50"
-                                                            }`}
+                                                            position="top"
+                                                            align="right"
                                                         >
-                                                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                <path d="M3 6h18" />
-                                                                <path d="M8 6V4h8v2" />
-                                                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                                                                <path d="M10 11v6M14 11v6" />
-                                                            </svg>
-                                                        </button>
+                                                            <button
+                                                                onClick={() => handleDelete(u)}
+                                                                disabled={isSelf || !allowed}
+                                                                aria-label="Eliminar usuario"
+                                                                className={`rounded-lg p-1.5 transition ${
+                                                                    isSelf || !allowed
+                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
+                                                                        : "text-red-600 hover:bg-red-50"
+                                                                }`}
+                                                            >
+                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                    <path d="M3 6h18" />
+                                                                    <path d="M8 6V4h8v2" />
+                                                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                                                    <path d="M10 11v6M14 11v6" />
+                                                                </svg>
+                                                            </button>
+                                                        </Tooltip>
                                                     </div>
                                                 );
                                             })()}

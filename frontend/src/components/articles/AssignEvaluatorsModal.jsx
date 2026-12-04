@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { assignEvaluators, getSuggestedEvaluators } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
+import Tooltip from '../ui/Tooltip';
 import UserAvatar from '../ui/UserAvatar';
 
 export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, article }) {
@@ -159,11 +160,8 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                         ✨ Sugerir por temática
                     </button>
                     {currentCandidate && (
-                        <button
-                            type="button"
-                            onClick={handleSelfAssign}
-                            disabled={loading || saving || isSelfDisabled}
-                            title={
+                        <Tooltip
+                            text={
                                 currentCandidate.has_conflict
                                     ? 'Conflicto de interés: eres autor o coautor del artículo'
                                     : currentCandidate.is_full
@@ -172,14 +170,22 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                     ? 'Ya enviaste tu evaluación'
                                     : ''
                             }
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                                selectedIds.includes(currentUser.id)
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                            }`}
+                            position="bottom"
+                            align="center"
                         >
-                            {selectedIds.includes(currentUser.id) ? '✓ Autoasignado' : '🙋 Autoasignarme'}
-                        </button>
+                            <button
+                                type="button"
+                                onClick={handleSelfAssign}
+                                disabled={loading || saving || isSelfDisabled}
+                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                    selectedIds.includes(currentUser.id)
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                                {selectedIds.includes(currentUser.id) ? '✓ Autoasignado' : '🙋 Autoasignarme'}
+                            </button>
+                        </Tooltip>
                     )}
                     <button
                         type="button"

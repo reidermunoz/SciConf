@@ -7,6 +7,7 @@ import ReviewModal from '../../components/articles/ReviewModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import DeadlinesConfigModal from '../../components/articles/DeadlinesConfigModal';
 import { TableSkeleton } from '../../components/ui/Skeletons';
+import Tooltip from '../../components/ui/Tooltip';
 import UserAvatar from '../../components/ui/UserAvatar';
 
 const STATUS_BADGE_MAP = {
@@ -150,29 +151,34 @@ export default function Versions() {
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={() => fetchData(true)}
-                        disabled={loading}
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                        title="Actualizar datos desde la base de datos"
+                    <Tooltip
+                        text="Actualizar datos desde la base de datos"
+                        position="bottom"
+                        align={(isAdmin || isCommittee) ? 'center' : 'right'}
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
+                        <button
+                            type="button"
+                            onClick={() => fetchData(true)}
+                            disabled={loading}
+                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
                         >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
-                        <span>Actualizar</span>
-                    </button>
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                            >
+                                <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                />
+                            </svg>
+                            <span>Actualizar</span>
+                        </button>
+                    </Tooltip>
                     {(isAdmin || isCommittee) && (
                         <button
                             type="button"
@@ -394,18 +400,19 @@ export default function Versions() {
                                             </button>
                                         ) : uploadConfig && (
                                             <div className="flex flex-col items-end gap-1 shrink-0">
-                                                <button
-                                                    onClick={() => {
-                                                        setSelectedArticleForUpload(art);
-                                                        setUploadFixedType(uploadConfig.fixedType);
-                                                        setIsUploadOpen(true);
-                                                    }}
-                                                    disabled={!uploadConfig.enabled}
-                                                    title={uploadConfig.title}
-                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
-                                                >
-                                                    {uploadConfig.label}
-                                                </button>
+                                                <Tooltip text={uploadConfig.title} position="bottom" align="right">
+                                                    <button
+                                                        onClick={() => {
+                                                            setSelectedArticleForUpload(art);
+                                                            setUploadFixedType(uploadConfig.fixedType);
+                                                            setIsUploadOpen(true);
+                                                        }}
+                                                        disabled={!uploadConfig.enabled}
+                                                        className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                                    >
+                                                        {uploadConfig.label}
+                                                    </button>
+                                                </Tooltip>
                                                 {!isPrincipalAuthor && (
                                                     <span className="text-[11px] text-amber-700">
                                                         Autor responsable: {art.author_name}
@@ -714,19 +721,24 @@ export default function Versions() {
                                                     <span className="text-xs font-semibold text-gray-400">Revisión #{rev.id}</span>
                                                 )}
                                                 {phaseDeadline?.date && (
-                                                    <span
-                                                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                                                            isExpired
-                                                                ? 'border-rose-200 bg-rose-50 text-rose-700'
-                                                                : isExpiringSoon
-                                                                ? 'border-amber-300 bg-amber-50 text-amber-800 animate-pulse'
-                                                                : 'border-gray-200 bg-gray-50 text-gray-600'
-                                                        }`}
-                                                        title={`${phaseDeadline.label}: ${new Date(phaseDeadline.date).toLocaleString()}`}
+                                                    <Tooltip
+                                                        text={`${phaseDeadline.label}: ${new Date(phaseDeadline.date).toLocaleString()}`}
+                                                        position="top"
+                                                        align="right"
                                                     >
-                                                        {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
-                                                        {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
-                                                    </span>
+                                                        <span
+                                                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                                                isExpired
+                                                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                                                    : isExpiringSoon
+                                                                    ? 'border-amber-300 bg-amber-50 text-amber-800 animate-pulse'
+                                                                    : 'border-gray-200 bg-gray-50 text-gray-600'
+                                                            }`}
+                                                        >
+                                                            {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
+                                                            {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
+                                                        </span>
+                                                    </Tooltip>
                                                 )}
                                             </div>
 
