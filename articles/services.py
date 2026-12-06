@@ -187,6 +187,106 @@ def _notify_assigned_evaluators(article, evaluator_ids):
         )
 
 
+# ---------------------------------------------------------------------------
+# HU-31: Recordatorios a los evaluadores con evaluaciones pendientes
+# ---------------------------------------------------------------------------
+
+def get_pending_reviews():
+    """
+    Evaluaciones asignadas que el jurado todavía no ha entregado.
+    Una evaluación está pendiente si aún no tiene decisión (is_approved) ni
+    fecha de evaluación (reviewed_at). Se ignoran artículos deshabilitados y
+    jurados inactivos o sin correo.
+    """
+    return (
+        ArticleReview.objects
+        .filter(
+            is_approved__isnull=True,
+            reviewed_at__isnull=True,
+            article__is_active=True,
+            evaluator__is_active=True,
+        )
+        .exclude(evaluator__email__isnull=True)
+        .exclude(evaluator__email='')
+        .select_related('article', 'evaluator')
+        .order_by('evaluator__id', 'article__title')
+    )
+
+
+def group_pending_reviews_by_evaluator():
+    """Agrupa las evaluaciones pendientes por jurado: [{evaluator, articles}]."""
+    grouped = {}
+    for review in get_pending_reviews():
+        entry = grouped.setdefault(review.evaluator_id, {
+            'evaluator': review.evaluator,
+            'articles': [],
+        })
+        entry['articles'].append(review.article)
+    return list(grouped.values())
+
+
+def can_send_review_reminders():
+    """
+    Los recordatorios solo tienen sentido ANTES de la fecha límite de revisión.
+    Devuelve (permitido, mensaje).
+    """
+    deadline = get_conference_deadlines()
+    if deadline and deadline.reviews_deadline and timezone.now() > deadline.reviews_deadline:
+        return False, 'La fecha límite de revisiones ya pasó; no se pueden enviar recordatorios.'
+    return True, ''
+
+
+def send_review_reminders():
+    """
+    Envía UN correo por jurado con la lista de sus artículos pendientes.
+    No se envía nada a quienes ya entregaron todas sus evaluaciones.
+    Devuelve un resumen: {'sent': n, 'failed': [...], 'evaluators': [...], 'pending_reviews': n}.
+    """
+    deadline = get_conference_deadlines()
+    deadline_line = (
+        f"Fecha límite de revisión: {timezone.localtime(deadline.reviews_deadline).strftime('%d/%m/%Y %H:%M')}\n\n"
+        if deadline and deadline.reviews_deadline
+        else ""
+    )
+
+    summary = {'sent': 0, 'failed': [], 'evaluators': [], 'pending_reviews': 0}
+    for entry in group_pending_reviews_by_evaluator():
+        member = entry['evaluator']
+        articles = entry['articles']
+        summary['pending_reviews'] += len(articles)
+        article_lines = "".join(
+            f"  • {article.title} ({article.thematic_line})\n" for article in articles
+        )
+        try:
+            sent = send_mail(
+                subject=f'Recordatorio SciConf: tienes {len(articles)} evaluación(es) pendiente(s)',
+                message=(
+                    f"Hola {member.first_name or member.username},\n\n"
+                    f"Te recordamos que tienes evaluaciones pendientes en SciConf:\n\n"
+                    f"{article_lines}\n"
+                    f"{deadline_line}"
+                    f"Ingresa a SciConf en el módulo 'Versiones y revisiones' para registrar tu evaluación.\n"
+                ),
+                from_email=None,
+                recipient_list=[member.email],
+                fail_silently=False,
+            )
+        except Exception:
+            sent = 0
+        name = member.get_full_name() or member.username
+        if sent:
+            summary['sent'] += 1
+            summary['evaluators'].append({
+                'id': member.id,
+                'name': name,
+                'email': member.email,
+                'pending': len(articles),
+            })
+        else:
+            summary['failed'].append({'id': member.id, 'name': name, 'email': member.email})
+    return summary
+
+
 def suggest_evaluators_for_article(article, current_user=None, request=None):
     """
     Retorna los miembros activos del comité científico con su carga actual (X / 3),
