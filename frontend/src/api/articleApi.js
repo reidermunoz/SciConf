@@ -124,4 +124,4 @@ export const downloadCopyrightTemplate = async () => {
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
-};
+};

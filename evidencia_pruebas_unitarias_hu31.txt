@@ -1,4 +1,4 @@
-Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
 Found 6 test(s).
 Operations to perform:
   Synchronize unmigrated apps: corsheaders, messages, rest_framework, staticfiles
@@ -47,6 +47,6 @@ test_sends_one_email_per_pending_evaluator_and_not_to_who_already_delivered (art
 Ran 6 tests in 5.842s
 
 OK
-Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
  OK
 System check identified no issues (0 silenced).
