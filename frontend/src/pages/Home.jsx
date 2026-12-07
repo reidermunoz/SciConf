@@ -350,6 +350,9 @@ export default function Home() {
 
     useEffect(() => {
         let ignore = false;
+        setLoading(true);
+        setError("");
+        setSummaryState({ data: null, role: null });
         getDashboardSummary(activeRole)
             .then((res) => {
                 if (!ignore) {
@@ -359,6 +362,7 @@ export default function Home() {
             })
             .catch(() => {
                 if (!ignore) {
+                    setSummaryState({ data: null, role: activeRole });
                     setError("No se pudieron cargar las métricas del dashboard.");
                 }
             })

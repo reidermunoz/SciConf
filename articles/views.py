@@ -24,7 +24,12 @@ from .serializers import (
     AgendaSessionSerializer, AgendaSlotSerializer
 )
 
-from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, has_role, ROLE_ADMIN, ROLE_COMMITTEE
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    resolve_request_active_role,
+)
+from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, ROLE_ADMIN, ROLE_COMMITTEE
 from .services import (
     can_submit_or_edit_initial_version, can_submit_corrections, can_submit_final_version,
     assign_evaluators_to_article, assign_evaluators_to_all_submitted,
@@ -51,20 +56,30 @@ class ArticleViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
     
     def get_queryset(self):
+        user = self.request.user
         # 'reviews__evaluator' evita una consulta por cada revisión (evaluator_name)
         queryset = (
             Article.objects
             .select_related('author')
             .prefetch_related('versions', 'coauthors', 'reviews__evaluator')
-            .all()
+            .filter(is_active=True)
         )
-        # Los artículos deshabilitados desaparecen de las consultas
-        queryset = queryset.filter(is_active=True)
-        # Los Autores visualizan sus propios artículos y aquellos donde figuran como coautores
-        if not has_role(self.request.user, ROLE_ADMIN, ROLE_COMMITTEE, 'Miembro del Comité Científico'):
-            queryset = queryset.filter(
-                Q(author=self.request.user) | Q(coauthors__email__iexact=self.request.user.email)
-            ).distinct()
+        active_role = resolve_request_active_role(self.request)
+
+        # Para acciones de gestión del comité protegidas por IsCommitteeMemberOrAdmin
+        if self.action in ['disable_article', 'assign_evaluators', 'assign_all_evaluators', 'suggest_evaluators']:
+            pass
+        elif active_role == ACTIVE_ROLE_ADMIN:
+            pass
+        elif active_role == ACTIVE_ROLE_COMMITTEE:
+            queryset = queryset.filter(reviews__evaluator=user).distinct()
+        else:
+            author_q = Q(author=user)
+            user_email = (user.email or '').strip()
+            if user_email:
+                author_q |= Q(coauthors__email__iexact=user_email)
+            queryset = queryset.filter(author_q).distinct()
+
         thematic_line = self.request.query_params.get('thematic_line')
         if thematic_line:
             queryset = queryset.filter(thematic_line=thematic_line)
@@ -95,7 +110,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         return coauthor_serializer.validated_data, None
 
     def create(self, request, *args, **kwargs):
-        if not has_role(request.user, ROLE_ADMIN) and not can_submit_or_edit_initial_version():
+        if resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN and not can_submit_or_edit_initial_version():
             return Response(
                 {'error': 'El plazo de postulación inicial ha finalizado.'},
                 status=status.HTTP_400_BAD_REQUEST
@@ -130,7 +145,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         self.check_object_permissions(request, instance)
 
-        if not has_role(request.user, ROLE_ADMIN) and not can_submit_or_edit_initial_version():
+        if resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN and not can_submit_or_edit_initial_version():
             return Response(
                 {'error': 'No puedes editar el artículo porque el plazo de postulación ha finalizado.'},
                 status=status.HTTP_400_BAD_REQUEST
@@ -298,17 +313,19 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
             .select_related('article', 'evaluator')
             .prefetch_related('article__versions', 'article__reviews__evaluator')
         )
+        active_role = resolve_request_active_role(self.request)
 
-        # Para acciones sobre un objeto específico (retrieve, etc.), el Admin tiene acceso total
-        if self.action != 'list' and has_role(user, ROLE_ADMIN):
-            return base_qs.all()
+        if active_role == ACTIVE_ROLE_ADMIN:
+            # Para acciones sobre un objeto o supervisión explícita (?all=true), el Admin ve todas
+            if self.action != 'list' or self.request.query_params.get('all', '').lower() in ['true', '1']:
+                return base_qs.all()
+            return base_qs.filter(evaluator=user)
 
-        # En listado, solo si se solicita explícitamente supervisar todas (?all=true) y es Admin
-        if self.request.query_params.get('all', '').lower() in ['true', '1'] and has_role(user, ROLE_ADMIN):
-            return base_qs.all()
+        if active_role == ACTIVE_ROLE_COMMITTEE:
+            return base_qs.filter(evaluator=user)
 
-        # Por defecto, "Mis Revisiones" solo debe traer las revisiones asignadas al evaluador actual
-        return base_qs.filter(evaluator=user)
+        # En rol Autor no se retornan revisiones de jurado
+        return base_qs.none()
     
     # HU-31: Vista previa de jurados con evaluaciones pendientes
     @action(detail=False, methods=['get'], url_path='pending-reminders',
@@ -354,7 +371,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def submit_evaluation(self, request, pk=None):
         review = self.get_object()
 
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para calificar esta revisión.'}, status=status.HTTP_403_FORBIDDEN)
         if review.is_approved is not None:
             return Response({'error': 'Ya enviaste tu evaluación inicial. El voto es definitivo.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -400,7 +417,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def endorse_presentation(self, request, pk=None):
         review = self.get_object()
         
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para emitir este aval.'}, status=status.HTTP_403_FORBIDDEN)
 
         has_corrected_version = review.article.versions.filter(version_type=VersionType.CORREGIDA).exists()
@@ -440,7 +457,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def endorse_publication(self, request, pk=None):
         review = self.get_object()
         
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para emitir este aval.'}, status=status.HTTP_403_FORBIDDEN)
 
         if review.article.status == ArticleStatus.CON_AVAL_PUBLICACION:
@@ -576,8 +593,8 @@ class AgendaSessionViewSet(viewsets.ModelViewSet):
             .all()
             .order_by('date', 'start_time', 'room__name')
         )
-        # Si el usuario no es Admin ni Comité y la agenda está en BORRADOR, no devuelve sesiones
-        if not has_role(self.request.user, ROLE_ADMIN, ROLE_COMMITTEE, 'Miembro del Comité Científico'):
+        # Si el rol activo no es Admin ni Comité y la agenda está en BORRADOR, no devuelve sesiones
+        if resolve_request_active_role(self.request) not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
             config = get_or_create_schedule_config()
             if config.agenda_status != AgendaStatus.PUBLICADA:
                 return qs.none()
@@ -629,7 +646,7 @@ class AgendaSlotViewSet(viewsets.ModelViewSet):
             .all()
             .order_by('session__date', 'start_time', 'order')
         )
-        if not has_role(self.request.user, ROLE_ADMIN, ROLE_COMMITTEE, 'Miembro del Comité Científico'):
+        if resolve_request_active_role(self.request) not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
             config = get_or_create_schedule_config()
             if config.agenda_status != AgendaStatus.PUBLICADA:
                 return qs.none()
@@ -707,8 +724,8 @@ class AgendaManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'], url_path='overview')
     def overview(self, request):
         config = get_or_create_schedule_config()
-        is_committee_or_admin = has_role(
-            request.user, ROLE_ADMIN, ROLE_COMMITTEE, 'Miembro del Comité Científico'
+        is_committee_or_admin = resolve_request_active_role(request) in (
+            ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE
         )
         rooms = Room.objects.all().order_by('name')
 

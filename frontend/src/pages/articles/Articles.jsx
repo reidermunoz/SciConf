@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { Eye, Users, Pencil, Ban } from 'lucide-react';
 import { getArticles, getDeadlines, getPendingReminders, sendReviewReminders, THEMATIC_LINES } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import ArticleModal from '../../components/articles/ArticleModal';
@@ -34,12 +35,14 @@ const getStatusBadge = (status) => {
 
 export default function Articles() {
 
-    const { user: currentUser, isAdmin, isCommittee, isAuthor, canCreateArticle } = useAuth();
+    const { user: currentUser, activeRole, isAdmin, isCommittee, isAuthor, canCreateArticle } = useAuth();
 
     // Estados de datos
     const [articles, setArticles] = useState([]);
     const [deadlines, setDeadlines] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [loadedRole, setLoadedRole] = useState(null);
+    const requestIdRef = useRef(0);
 
     // Estados de filtros (al menos 2 filtros: línea temática y estado de habilitación + búsqueda)
     const [search, setSearch] = useState('');
@@ -78,36 +81,44 @@ export default function Articles() {
         return () => clearTimeout(timer);
     }, [search]);
 
-    // Cargar artículos aplicando filtros en backend
+    // Cargar artículos aplicando filtros en backend según el rol activo
     const fetchArticles = useCallback(async (isManual = false) => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
+        setArticles([]);
         try {
-            const params = {};
+            const params = { active_role: activeRole };
             if (thematicFilter) params.thematic_line = thematicFilter;
             if (statusFilter !== '') params.status = statusFilter;
             if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
             const res = await getArticles(params);
+            if (requestIdRef.current !== requestId) return;
             const activeArticles = res.data.filter((a) => a.is_active !== false);
-            const visibleArticles = (isAdmin || isCommittee)
-                ? activeArticles
-                : activeArticles.filter((a) => a.author === currentUser?.id);
-            setArticles(visibleArticles);
+            setArticles(activeArticles);
+            setLoadedRole(activeRole);
             if (isManual) {
                 toast.success('Lista de artículos actualizada');
             }
         } catch {
-            toast.error('Error al cargar la lista de artículos.');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                toast.error('Error al cargar la lista de artículos.');
+            }
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                setLoading(false);
+            }
         }
-    }, [thematicFilter, statusFilter, debouncedSearch, isAdmin, isCommittee, currentUser?.id]);
+    }, [thematicFilter, statusFilter, debouncedSearch, activeRole]);
 
     useEffect(() => {
+        setLoading(true);
+        setArticles([]);
         fetchArticles();
         getDeadlines()
             .then((res) => setDeadlines(res.data))
             .catch(() => {});
-    }, [fetchArticles]);
+    }, [activeRole, fetchArticles]);
 
     // Limpiar todos los filtros
     const handleResetFilters = () => {
@@ -232,6 +243,16 @@ export default function Articles() {
         setUploadFixedType(fixedType);
         setIsUploadOpen(true);
     };
+    const showLoading = loading || loadedRole !== activeRole;
+    const hasFilters = Boolean(search || thematicFilter || statusFilter !== '');
+    const emptyArticlesMessage = hasFilters
+        ? 'No se encontraron artículos con los criterios seleccionados.'
+        : isCommittee
+        ? 'No tienes artículos asignados para evaluar.'
+        : isAuthor
+        ? 'No tienes artículos postulados ni como coautor.'
+        : 'No hay artículos postulados en la conferencia.';
+
     return (
         <div className="flex flex-col gap-6">
 
@@ -252,12 +273,12 @@ export default function Articles() {
                         <button
                             type="button"
                             onClick={() => fetchArticles(true)}
-                            disabled={loading}
+                            disabled={showLoading}
                             className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
                                 fill="none"
                                 viewBox="0 0 24 24"
                                 stroke="currentColor"
@@ -374,8 +395,8 @@ export default function Articles() {
             </div>
 
             {/* Tabla de Artículos */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
-                <div className="overflow-x-auto">
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+                <div className="overflow-x-auto overflow-y-visible rounded-2xl">
                     <table className="w-full text-left text-sm text-slate-600">
                         <thead className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600">
                             <tr>
@@ -387,12 +408,12 @@ export default function Articles() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/80 transition-opacity duration-200">
-                            {loading ? (
+                            {showLoading ? (
                                 <TableSkeleton rows={5} variant="articles" />
                             ) : articles.length === 0 ? (
                                 <tr>
                                     <td colSpan="5" className="py-10 text-center text-slate-500">
-                                        No se encontraron artículos con los criterios seleccionados.
+                                        {emptyArticlesMessage}
                                     </td>
                                 </tr>
                             ) : (
@@ -401,9 +422,20 @@ export default function Articles() {
                                         
                                         {/* Título */}
                                         <td className="px-6 py-4">
-                                            <p className="font-semibold text-gray-900 line-clamp-1">
-                                                {article.title}
-                                            </p>
+                                            <Tooltip
+                                                text={article.title}
+                                                align="left"
+                                                position="bottom"
+                                                className="relative block w-fit max-w-full"
+                                                tooltipClassName="w-max max-w-sm whitespace-normal break-words leading-snug"
+                                            >
+                                                <p
+                                                    onClick={() => handleOpenDetail(article)}
+                                                    className="font-semibold text-gray-900 line-clamp-1 cursor-pointer"
+                                                >
+                                                    {article.title}
+                                                </p>
+                                            </Tooltip>
                                             <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
                                                 {article.abstract}
                                             </p>
@@ -464,14 +496,15 @@ export default function Articles() {
                                                     article.status === 'CON_AVAL_PRESENTACION' &&
                                                     isFinalOpen;
                                                 return (
-                                                    <div className="flex items-center justify-end gap-2">
+                                                    <div className="inline-flex items-center justify-end gap-2">
                                                         {/* Ver Detalle (todos los roles) */}
                                                         <Tooltip text="Ver información detallada" position="top" align="right">
                                                             <button
                                                                 onClick={() => handleOpenDetail(article)}
-                                                                className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100/80 text-slate-700 border border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900 transition-colors cursor-pointer"
                                                             >
-                                                                👁️ Ver
+                                                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                <span>Ver</span>
                                                             </button>
                                                         </Tooltip>
 
@@ -480,9 +513,10 @@ export default function Articles() {
                                                             <Tooltip text="Modificar artículo" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenEdit(article)}
-                                                                    className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition"
+                                                                    aria-label="Modificar artículo"
+                                                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors bg-blue-50/80 text-blue-600 border-blue-200/70 hover:bg-blue-100 hover:border-blue-300 cursor-pointer"
                                                                 >
-                                                                    ✏️ Editar
+                                                                    <Pencil className="w-4 h-4" aria-hidden="true" />
                                                                 </button>
                                                             </Tooltip>
                                                         )}
@@ -535,7 +569,7 @@ export default function Articles() {
                                                             <Tooltip text="Evaluar artículo y emitir avales" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenReview(assignedReview)}
-                                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
                                                                 >
                                                                     📝 Evaluar
                                                                 </button>
@@ -547,9 +581,10 @@ export default function Articles() {
                                                             <Tooltip text="Asignar jurados (manual o sugerido por temática)" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenAssign(article)}
-                                                                    className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 transition text-xs font-medium"
+                                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50/80 text-indigo-600 border border-indigo-200/70 hover:bg-indigo-100 hover:border-indigo-300 transition-colors cursor-pointer"
                                                                 >
-                                                                    👥 Jurados ({reviewersCount}/3)
+                                                                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                    <span>Jurados ({reviewersCount}/3)</span>
                                                                 </button>
                                                             </Tooltip>
                                                         )}
@@ -559,9 +594,10 @@ export default function Articles() {
                                                             <Tooltip text="Deshabilitar artículo de la conferencia" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenDisable(article)}
-                                                                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 transition text-xs font-medium"
+                                                                    aria-label="Deshabilitar artículo de la conferencia"
+                                                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors bg-red-50/80 text-red-600 border-red-200/70 hover:bg-red-100 hover:border-red-300 cursor-pointer"
                                                                 >
-                                                                    🚫 Deshabilitar
+                                                                    <Ban className="w-4 h-4" aria-hidden="true" />
                                                                 </button>
                                                             </Tooltip>
                                                         )}

@@ -66,8 +66,8 @@ export const assignAllEvaluators = async () => {
 };
 
 // --- Revisiones y Avales (Jurados del Comité) ---
-export const getMyReviews = async () => {
-    return await api.get('/reviews/');
+export const getMyReviews = async (params = {}) => {
+    return await api.get('/reviews/', { params });
 };
 
 export const submitReviewEvaluation = async (

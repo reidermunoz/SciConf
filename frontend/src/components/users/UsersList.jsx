@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { getUsers, getRoles, deleteUser, updateUser } from "../../api/userApi";
 import useAuth, { ROLES, updateAuthUser } from "../../hooks/useAuth";
@@ -17,13 +18,19 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     const [roleFilter, setRoleFilter] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
     const [openRoleMenuUserId, setOpenRoleMenuUserId] = useState(null);
+    const [roleMenuCoords, setRoleMenuCoords] = useState(null);
     const roleDropdownRef = useRef(null);
+    const rolePortalRef = useRef(null);
 
     useEffect(() => {
         if (openRoleMenuUserId === null) return;
 
         const handleMouseDown = (event) => {
-            if (roleDropdownRef.current && !roleDropdownRef.current.contains(event.target)) {
+            const clickedInsideTrigger =
+                roleDropdownRef.current && roleDropdownRef.current.contains(event.target);
+            const clickedInsidePortal =
+                rolePortalRef.current && rolePortalRef.current.contains(event.target);
+            if (!clickedInsideTrigger && !clickedInsidePortal) {
                 setOpenRoleMenuUserId(null);
             }
         };
@@ -34,12 +41,20 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             }
         };
 
+        const handleScrollOrResize = () => {
+            setOpenRoleMenuUserId(null);
+        };
+
         document.addEventListener("mousedown", handleMouseDown);
         document.addEventListener("keydown", handleKeyDown);
+        window.addEventListener("scroll", handleScrollOrResize, true);
+        window.addEventListener("resize", handleScrollOrResize);
 
         return () => {
             document.removeEventListener("mousedown", handleMouseDown);
             document.removeEventListener("keydown", handleKeyDown);
+            window.removeEventListener("scroll", handleScrollOrResize, true);
+            window.removeEventListener("resize", handleScrollOrResize);
         };
     }, [openRoleMenuUserId]);
 
@@ -341,9 +356,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     };
     
     return (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm">
             {/* Filtros */}
-            <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/40 p-4 md:flex-row">
+            <div className="flex flex-col gap-3 rounded-t-2xl border-b border-slate-200 bg-slate-50/40 p-4 md:flex-row">
                 <input
                     type="search"
                     placeholder="Buscar por nombre, usuario o correo..."
@@ -380,7 +395,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                 </p>
             )}
             {!error && (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto overflow-y-visible rounded-b-2xl">
                     <table className="w-full text-left text-sm">
                         <thead className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600">
                             <tr>
@@ -457,7 +472,20 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                             <Tooltip text="Asignar roles" position="top" align="center">
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => setOpenRoleMenuUserId(isOpen ? null : u.id)}
+                                                                    onClick={(e) => {
+                                                                        if (isOpen) {
+                                                                            setOpenRoleMenuUserId(null);
+                                                                            return;
+                                                                        }
+                                                                        const rect = e.currentTarget.getBoundingClientRect();
+                                                                        const openUpward = window.innerHeight - rect.bottom < 180;
+                                                                        setRoleMenuCoords({
+                                                                            top: openUpward ? rect.top - 6 : rect.bottom + 6,
+                                                                            left: Math.min(rect.left, window.innerWidth - 240),
+                                                                            openUpward,
+                                                                        });
+                                                                        setOpenRoleMenuUserId(u.id);
+                                                                    }}
                                                                     className="rounded-md border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
                                                                 >
                                                                     {isOpen ? "Cerrar" : "▾"}
@@ -465,58 +493,127 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                             </Tooltip>
                                                         )}
                                                     </div>
-                                                    {canChangeRoles && canModifyTarget(u) && isOpen && (
-                                                        <div className="absolute left-0 z-20 mt-1.5 w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
-                                                            <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                                                                Asignar roles
-                                                            </p>
-                                                            <div className="flex flex-col gap-1">
-                                                                {assignableRoles.map((r) => {
-                                                                    const checked = (u.roles || []).includes(r.id);
-                                                                    return (
-                                                                        <label
-                                                                            key={r.id}
-                                                                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-700 hover:bg-gray-50"
-                                                                        >
-                                                                            <input
-                                                                                type="checkbox"
-                                                                                checked={checked}
-                                                                                onChange={() => handleToggleTableRole(u, r.id)}
-                                                                                className="size-3.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
-                                                                            />
-                                                                            <span>{r.name}</span>
-                                                                        </label>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        </div>
-                                                    )}
+                                                    {canChangeRoles &&
+                                                        canModifyTarget(u) &&
+                                                        isOpen &&
+                                                        roleMenuCoords &&
+                                                        typeof document !== "undefined" &&
+                                                        createPortal(
+                                                            <div
+                                                                ref={rolePortalRef}
+                                                                style={{
+                                                                    position: "fixed",
+                                                                    top: `${roleMenuCoords.top}px`,
+                                                                    left: `${roleMenuCoords.left}px`,
+                                                                    transform: roleMenuCoords.openUpward
+                                                                        ? "translateY(-100%)"
+                                                                        : "none",
+                                                                }}
+                                                                className="z-[9990] w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg"
+                                                            >
+                                                                <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                                                                    Asignar roles
+                                                                </p>
+                                                                <div className="flex flex-col gap-1">
+                                                                    {assignableRoles.map((r) => {
+                                                                        const checked = (u.roles || []).includes(r.id);
+                                                                        return (
+                                                                            <label
+                                                                                key={r.id}
+                                                                                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-700 hover:bg-gray-50"
+                                                                            >
+                                                                                <input
+                                                                                    type="checkbox"
+                                                                                    checked={checked}
+                                                                                    onChange={() => handleToggleTableRole(u, r.id)}
+                                                                                    className="size-3.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+                                                                                />
+                                                                                <span>{r.name}</span>
+                                                                            </label>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </div>,
+                                                            document.body
+                                                        )}
                                                 </div>
                                             );
                                         })()}
                                     </td>
                                     {/* Columna Estado */}
                                     <td className="px-4 py-3">
-                                        {u.is_active ? (
-                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
-                                                <span className="size-1.5 rounded-full bg-emerald-500"></span>
-                                                Activo
-                                            </span>
-                                        ) : (
-                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 border border-rose-200">
-                                                <span className="size-1.5 rounded-full bg-rose-500"></span>
-                                                Inactivo
-                                            </span>
-                                        )}
+                                        {(() => {
+                                            const allowed = canModifyTarget(u);
+                                            const isSelf = u.id === currentUser?.id;
+                                            const isDisabled = !canManageUsers || isSelf || !allowed;
+                                            const tooltipText = isSelf
+                                                ? "No puedes desactivar tu propia cuenta"
+                                                : !allowed || !canManageUsers
+                                                ? "No puedes desactivar a un Administrador del Sistema"
+                                                : u.is_active
+                                                ? "Desactivar usuario"
+                                                : "Activar usuario";
+
+                                            return (
+                                                <Tooltip
+                                                    text={tooltipText}
+                                                    position="top"
+                                                    align="center"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={u.is_active}
+                                                        aria-label={u.is_active ? "Desactivar usuario" : "Activar usuario"}
+                                                        onClick={() => handleToggleActive(u)}
+                                                        disabled={isDisabled}
+                                                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none ${
+                                                            u.is_active ? "bg-emerald-500" : "bg-orange-500"
+                                                        } ${
+                                                            isDisabled
+                                                                ? "opacity-50 cursor-not-allowed"
+                                                                : "cursor-pointer"
+                                                        }`}
+                                                    >
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className={`pointer-events-none absolute left-1.5 flex items-center justify-center text-white transition-opacity duration-200 ${
+                                                                u.is_active ? "opacity-100" : "opacity-0"
+                                                            }`}
+                                                        >
+                                                            <svg className="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                                                <path d="M20 6 9 17l-5-5" />
+                                                            </svg>
+                                                        </span>
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className={`pointer-events-none absolute right-1.5 flex items-center justify-center text-white transition-opacity duration-200 ${
+                                                                !u.is_active ? "opacity-100" : "opacity-0"
+                                                            }`}
+                                                        >
+                                                            <svg className="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                                                <path d="M18 6 6 18" />
+                                                                <path d="m6 6 12 12" />
+                                                            </svg>
+                                                        </span>
+                                                        <span
+                                                            className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                                                u.is_active ? "translate-x-6" : "translate-x-1"
+                                                            }`}
+                                                        />
+                                                    </button>
+                                                </Tooltip>
+                                            );
+                                        })()}
                                     </td>
-                                    {/* Acciones: Editar, Deshabilitar/Habilitar y Eliminar (Admin o Comité con jerarquía) */}
+                                    {/* Acciones: Editar y Eliminar (Admin o Comité con jerarquía) */}
                                     {canManageUsers && (
                                         <td className="px-4 py-3 text-right">
                                             {(() => {
                                                 const allowed = canModifyTarget(u);
                                                 const isSelf = u.id === currentUser?.id;
                                                 return (
-                                                    <div className="flex items-center justify-end gap-1">
+                                                    <div className="flex items-center justify-end gap-2">
                                                         <Tooltip
                                                             text={!allowed ? "No puedes editar a un Administrador del Sistema" : "Editar usuario"}
                                                             position="top"
@@ -526,54 +623,16 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                                 onClick={() => handleOpenEdit(u)}
                                                                 disabled={!allowed}
                                                                 aria-label="Editar usuario"
-                                                                className={`rounded-lg p-1.5 transition ${
+                                                                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
                                                                     !allowed
-                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                        : "text-brand-600 hover:bg-brand-50"
+                                                                        ? "bg-slate-100/80 text-slate-300 border-slate-200/70 cursor-not-allowed"
+                                                                        : "bg-blue-50/80 text-blue-600 border-blue-200/70 hover:bg-blue-100 hover:border-blue-300 cursor-pointer"
                                                                 }`}
                                                             >
-                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                                                     <path d="M12 20h9" />
                                                                     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                                                                 </svg>
-                                                            </button>
-                                                        </Tooltip>
-                                                        <Tooltip
-                                                            text={
-                                                                isSelf
-                                                                    ? "No puedes deshabilitar tu propia cuenta"
-                                                                    : !allowed
-                                                                    ? "No puedes deshabilitar a un Administrador del Sistema"
-                                                                    : u.is_active
-                                                                    ? "Deshabilitar usuario"
-                                                                    : "Habilitar usuario"
-                                                            }
-                                                            position="top"
-                                                            align="right"
-                                                        >
-                                                            <button
-                                                                onClick={() => handleToggleActive(u)}
-                                                                disabled={isSelf || !allowed}
-                                                                aria-label={u.is_active ? "Deshabilitar usuario" : "Habilitar usuario"}
-                                                                className={`rounded-lg p-1.5 transition ${
-                                                                    isSelf || !allowed
-                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                        : u.is_active
-                                                                        ? "text-amber-600 hover:bg-amber-50"
-                                                                        : "text-emerald-600 hover:bg-emerald-50"
-                                                                }`}
-                                                            >
-                                                                {u.is_active ? (
-                                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                        <circle cx="12" cy="12" r="9" />
-                                                                        <path d="m5.6 5.6 12.8 12.8" />
-                                                                    </svg>
-                                                                ) : (
-                                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                                                        <circle cx="12" cy="12" r="9" />
-                                                                        <path d="m9 12 2 2 4-4" />
-                                                                    </svg>
-                                                                )}
                                                             </button>
                                                         </Tooltip>
                                                         <Tooltip
@@ -591,13 +650,13 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                                 onClick={() => handleDelete(u)}
                                                                 disabled={isSelf || !allowed}
                                                                 aria-label="Eliminar usuario"
-                                                                className={`rounded-lg p-1.5 transition ${
+                                                                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
                                                                     isSelf || !allowed
-                                                                        ? "cursor-not-allowed opacity-40 text-gray-400"
-                                                                        : "text-red-600 hover:bg-red-50"
+                                                                        ? "bg-slate-100/80 text-slate-300 border-slate-200/70 cursor-not-allowed"
+                                                                        : "bg-red-50/80 text-red-600 border-red-200/70 hover:bg-red-100 hover:border-red-300 cursor-pointer"
                                                                 }`}
                                                             >
-                                                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                                                     <path d="M3 6h18" />
                                                                     <path d="M8 6V4h8v2" />
                                                                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
