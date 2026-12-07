@@ -4,7 +4,7 @@ from django.http import FileResponse
 from rest_framework import viewsets, permissions, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from .models import Article
 from .serializers import ArticleSerializer
 from rest_framework.decorators import action
@@ -15,13 +15,14 @@ from django.utils import timezone
 from .models import (
     Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
     ArticleStatus, VersionType,
-    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus,
+    Notification,
 )
 from .serializers import (
     ArticleSerializer, ArticleCoAuthorSerializer, ArticleVersionSerializer,
     ArticleReviewSerializer, ConferenceDeadlineSerializer,
     ConferenceScheduleConfigSerializer, RoomSerializer,
-    AgendaSessionSerializer, AgendaSlotSerializer
+    AgendaSessionSerializer, AgendaSlotSerializer, NotificationSerializer,
 )
 
 from users.permissions import (
@@ -29,8 +30,10 @@ from users.permissions import (
     ACTIVE_ROLE_COMMITTEE,
     resolve_request_active_role,
 )
-from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, ROLE_ADMIN, ROLE_COMMITTEE
+from users.serializers import resolve_user_avatar_url
+from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, IsSystemAdmin, ROLE_ADMIN, ROLE_COMMITTEE
 from .services import (
+    get_conference_deadlines,
     can_submit_or_edit_initial_version, can_submit_corrections, can_submit_final_version,
     assign_evaluators_to_article, assign_evaluators_to_all_submitted,
     suggest_evaluators_for_article,
@@ -39,7 +42,10 @@ from .services import (
     auto_generate_agenda, publish_conference_agenda,
     notify_slot_authors, notify_removed_slot_authors, _collect_article_recipients,
     build_dashboard_summary,
-    group_pending_reviews_by_evaluator, can_send_review_reminders, send_review_reminders
+    group_pending_reviews_by_evaluator, can_send_review_reminders, send_review_reminders,
+    notify_admins_article_submitted, notify_evaluators_corrected_version,
+    notify_on_evaluation_submitted, notify_on_presentation_endorsement,
+    notify_on_publication_endorsement,
 )
 
 
@@ -137,6 +143,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
                     file=initial_pdf
                 )
 
+        notify_admins_article_submitted(article)
         headers = self.get_success_headers(serializer.data)
         return Response(self.get_serializer(article).data, status=status.HTTP_201_CREATED, headers=headers)
 
@@ -242,6 +249,8 @@ class ArticleViewSet(viewsets.ModelViewSet):
             )
         
         article.save(update_fields=['status'])
+        if version_type == VersionType.CORREGIDA:
+            notify_evaluators_corrected_version(article)
         return Response({
             'message': f'Versión {version.get_version_type_display()} subida correctamente.',
             'version': ArticleVersionSerializer(version).data,
@@ -263,6 +272,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         success, message = assign_evaluators_to_article(article, evaluator_ids=evaluator_ids)
         if not success:
             return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+        prefetch_related_objects([article], 'reviews__evaluator')
         return Response({'message': message, 'article': ArticleSerializer(article, context={'request': request}).data})
     
     # Asignar 3 evaluadores a todos los artículos postulados
@@ -327,16 +337,21 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
         # En rol Autor no se retornan revisiones de jurado
         return base_qs.none()
     
-    # HU-31: Vista previa de jurados con evaluaciones pendientes
+    # HU-31: Vista previa de jurados con evaluaciones pendientes (solo Administrador)
     @action(detail=False, methods=['get'], url_path='pending-reminders',
-            permission_classes=[permissions.IsAuthenticated, IsCommitteeMemberOrAdmin])
+            permission_classes=[permissions.IsAuthenticated, IsSystemAdmin])
     def pending_reminders(self, request):
         allowed, message = can_send_review_reminders()
+        deadline = get_conference_deadlines()
         pending = [
             {
                 'id': entry['evaluator'].id,
                 'name': entry['evaluator'].get_full_name() or entry['evaluator'].username,
                 'email': entry['evaluator'].email,
+                'avatar': resolve_user_avatar_url(
+                    getattr(entry['evaluator'], 'avatar', None),
+                    request=request,
+                ),
                 'articles': [{'id': a.id, 'title': a.title} for a in entry['articles']],
             }
             for entry in group_pending_reviews_by_evaluator()
@@ -344,19 +359,45 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
         return Response({
             'can_send': allowed,
             'message': message,
+            'reviews_deadline': (
+                deadline.reviews_deadline.isoformat()
+                if deadline and deadline.reviews_deadline
+                else None
+            ),
             'evaluators': pending,
             'total_evaluators': len(pending),
             'total_pending_reviews': sum(len(e['articles']) for e in pending),
         })
 
-    # HU-31: Enviar recordatorios a los jurados con evaluaciones pendientes
+    # HU-31: Enviar recordatorios a los jurados con evaluaciones pendientes (solo Administrador)
     @action(detail=False, methods=['post'], url_path='send-reminders',
-            permission_classes=[permissions.IsAuthenticated, IsCommitteeMemberOrAdmin])
+            permission_classes=[permissions.IsAuthenticated, IsSystemAdmin])
     def send_reminders(self, request):
         allowed, message = can_send_review_reminders()
         if not allowed:
             return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-        summary = send_review_reminders()
+
+        evaluator_ids = request.data.get('evaluator_ids')
+        if evaluator_ids is not None:
+            if not isinstance(evaluator_ids, list):
+                return Response(
+                    {'error': 'El formato de evaluadores seleccionados no es válido.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                evaluator_ids = [int(eid) for eid in evaluator_ids]
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'Los identificadores de evaluadores no son válidos.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(evaluator_ids) == 0:
+                return Response(
+                    {'error': 'Debes seleccionar al menos un jurado para enviar recordatorios.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        summary = send_review_reminders(evaluator_ids=evaluator_ids)
         if summary['sent'] == 0 and not summary['failed']:
             summary['message'] = 'No hay evaluaciones pendientes: no se envió ningún recordatorio.'
         else:
@@ -395,6 +436,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
                 return Response({'error': 'Cada criterio de la rúbrica debe estar entre 1 y 5.'}, status=status.HTTP_400_BAD_REQUEST)
             scores[field] = val
 
+        previous_status = review.article.status
         review.originality_score = scores['originality_score']
         review.relevance_score = scores['relevance_score']
         review.technical_quality_score = scores['technical_quality_score']
@@ -405,6 +447,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
 
         # Comprobar regla de la mayoría (2 o más votos)
         _, decision_msg = check_and_update_review_decision(review.article)
+        notify_on_evaluation_submitted(review, previous_status)
         review = self.get_object()
         return Response({
             'message': 'Evaluación registrada correctamente.',
@@ -438,12 +481,14 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        previous_status = review.article.status
         approved = request.data.get('approved', True)
         review.presentation_decision = bool(approved)
         review.presentation_endorsement = bool(approved)
         review.presentation_endorsed_at = timezone.now()
         review.save()
         check_and_update_endorsements(review.article)
+        notify_on_presentation_endorsement(review, bool(approved), previous_status)
         review = self.get_object()
         
         return Response({
@@ -482,6 +527,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
         review.publication_endorsed_at = timezone.now()
         review.save()
         check_and_update_endorsements(review.article)
+        notify_on_publication_endorsement(review)
         review = self.get_object()
 
         return Response({
@@ -825,3 +871,88 @@ class DashboardSummaryView(APIView):
         )
         summary = build_dashboard_summary(request.user, requested_role=requested_role)
         return Response(summary, status=status.HTTP_200_OK)
+
+
+class NotificationViewSet(viewsets.GenericViewSet):
+    """Notificaciones internas (In-App) filtradas por usuario destinatario y rol activo."""
+    serializer_class = NotificationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return (
+            Notification.objects
+            .select_related('article')
+            .filter(recipient=self.request.user)
+            .order_by('-created_at')
+        )
+
+    def list(self, request):
+        active_role = resolve_request_active_role(request)
+        base_qs = self.get_queryset().filter(target_role=active_role)
+        unread_count = base_qs.filter(is_read=False).count()
+        recent_items = base_qs[:20]
+        serializer = self.get_serializer(recent_items, many=True)
+        return Response({
+            'results': serializer.data,
+            'unread_count': unread_count,
+            'active_role': active_role,
+        })
+
+    @action(detail=True, methods=['patch'], url_path='read')
+    def mark_read(self, request, pk=None):
+        notification = self.get_object()
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=['is_read'])
+        active_role = resolve_request_active_role(request)
+        unread_count = (
+            Notification.objects
+            .filter(recipient=request.user, target_role=active_role, is_read=False)
+            .count()
+        )
+        data = self.get_serializer(notification).data
+        data['unread_count'] = unread_count
+        return Response(data, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='mark-all-read')
+    def mark_all_read(self, request):
+        active_role = resolve_request_active_role(request)
+        updated = (
+            Notification.objects
+            .filter(recipient=request.user, target_role=active_role, is_read=False)
+            .update(is_read=True)
+        )
+        return Response({
+            'marked_read': updated,
+            'unread_count': 0,
+            'active_role': active_role,
+        }, status=status.HTTP_200_OK)
+
+    def destroy(self, request, pk=None):
+        notification = self.get_object()
+        notification.delete()
+        active_role = resolve_request_active_role(request)
+        unread_count = (
+            Notification.objects
+            .filter(recipient=request.user, target_role=active_role, is_read=False)
+            .count()
+        )
+        return Response({
+            'deleted': True,
+            'unread_count': unread_count,
+            'active_role': active_role,
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['delete'], url_path='clear')
+    def clear_all(self, request):
+        active_role = resolve_request_active_role(request)
+        deleted_count, _ = (
+            Notification.objects
+            .filter(recipient=request.user, target_role=active_role)
+            .delete()
+        )
+        return Response({
+            'deleted_count': deleted_count,
+            'unread_count': 0,
+            'active_role': active_role,
+        }, status=status.HTTP_200_OK)

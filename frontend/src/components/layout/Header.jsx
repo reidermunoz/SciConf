@@ -4,9 +4,9 @@ import toast from "react-hot-toast";
 import { MenuIcon } from "./icons";
 import useAuth, { ROLES } from "../../hooks/useAuth";
 import { getAgendaConfig } from "../../api/agendaApi";
-import ConfirmActionModal from "../common/ConfirmActionModal";
 import UserAvatar from "../ui/UserAvatar";
 import Tooltip from "../ui/Tooltip";
+import NotificationBell from "./NotificationBell";
 
 const ROUTE_TITLES = {
     "/": "Inicio",
@@ -46,13 +46,12 @@ export default function Header({ onMenuClick }) {
         activeRole,
         hasMultipleRoles,
         roleName,
+        isAuthenticated,
         updateUser,
-        logout,
     } = useAuth();
 
     const [agendaConfig, setAgendaConfig] = useState(null);
     const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-    const [logoutModalOpen, setLogoutModalOpen] = useState(false);
     const roleDropdownRef = useRef(null);
 
     const currentSection = ROUTE_TITLES[location.pathname] || "Panel";
@@ -84,8 +83,17 @@ export default function Header({ onMenuClick }) {
                 setRoleMenuOpen(false);
             }
         };
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") {
+                setRoleMenuOpen(false);
+            }
+        };
         document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", handleClickOutside);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
     }, [roleMenuOpen]);
 
     const displayName = user?.first_name
@@ -108,15 +116,6 @@ export default function Header({ onMenuClick }) {
             active_role: newRole,
         });
         toast.success(`Rol activo cambiado a: ${newRole}`);
-    };
-
-    const handleLogout = () => {
-        setLogoutModalOpen(true);
-    };
-
-    const confirmLogout = () => {
-        setLogoutModalOpen(false);
-        logout();
     };
 
     return (
@@ -166,8 +165,16 @@ export default function Header({ onMenuClick }) {
                 </div>
             </div>
 
-            {/* Derecha: Bloque de usuario con selector de rol activo + divisoria + botón Cerrar sesión */}
+            {/* Derecha: Notificaciones + Bloque de usuario con selector de rol activo + divisoria + botón Cerrar sesión */}
             <div className="flex items-center gap-4">
+                <NotificationBell
+                    key={activeRole || "default"}
+                    activeRole={activeRole}
+                    roleName={roleName}
+                    roleBadgeStyle={currentRoleStyle}
+                    isAuthenticated={isAuthenticated}
+                />
+
                 <div className="flex items-center gap-3">
                     <div className="hidden text-right sm:block">
                         <Link
@@ -259,45 +266,7 @@ export default function Header({ onMenuClick }) {
                         </Link>
                     </Tooltip>
                 </div>
-
-                <div className="border-l border-slate-200 pl-4">
-                    <Tooltip text="Cerrar sesión" position="bottom" align="right">
-                        <button
-                            type="button"
-                            onClick={handleLogout}
-                            aria-label="Cerrar sesión"
-                            className="flex size-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50/70 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-200"
-                        >
-                            <svg
-                                className="size-4"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                            >
-                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                                <polyline points="16 17 21 12 16 7" />
-                                <line x1="21" y1="12" x2="9" y2="12" />
-                            </svg>
-                        </button>
-                    </Tooltip>
-                </div>
             </div>
-
-            <ConfirmActionModal
-                isOpen={logoutModalOpen}
-                onClose={() => setLogoutModalOpen(false)}
-                onConfirm={confirmLogout}
-                title="Cerrar sesión"
-                message="¿Estás seguro de que deseas salir de tu cuenta en SciConf?"
-                confirmText="Sí, cerrar sesión"
-                cancelText="Cancelar"
-                variant="danger"
-                iconType="logout"
-            />
         </header>
     );
 }

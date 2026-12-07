@@ -18,9 +18,15 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from articles.views import NotificationViewSet
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/notifications/', NotificationViewSet.as_view({'get': 'list'}), name='api-notifications-list'),
+    path('api/notifications/<int:pk>/', NotificationViewSet.as_view({'delete': 'destroy'}), name='api-notifications-detail'),
+    path('api/notifications/<int:pk>/read/', NotificationViewSet.as_view({'patch': 'mark_read'}), name='api-notifications-read'),
+    path('api/notifications/mark-all-read/', NotificationViewSet.as_view({'post': 'mark_all_read'}), name='api-notifications-mark-all-read'),
+    path('api/notifications/clear/', NotificationViewSet.as_view({'delete': 'clear_all'}), name='api-notifications-clear'),
     path('api/v1/', include([
         path('', include('users.urls')),
         path('', include('articles.urls')),

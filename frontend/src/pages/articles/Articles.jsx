@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { Eye, Users, Pencil, Ban } from 'lucide-react';
-import { getArticles, getDeadlines, getPendingReminders, sendReviewReminders, THEMATIC_LINES } from '../../api/articleApi';
+import { getArticles, getDeadlines, THEMATIC_LINES } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import ArticleModal from '../../components/articles/ArticleModal';
 import ArticleDetailModal from '../../components/articles/ArticleDetailModal';
@@ -9,7 +9,6 @@ import DisableArticleModal from '../../components/articles/DisableArticleModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
-import ConfirmActionModal from '../../components/common/ConfirmActionModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { TableSkeleton } from '../../components/ui/Skeletons';
 import UserAvatar from '../../components/ui/UserAvatar';
@@ -64,10 +63,6 @@ export default function Articles() {
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [selectedArticleForUpload, setSelectedArticleForUpload] = useState(null);
     const [uploadFixedType, setUploadFixedType] = useState('CORREGIDA');
-    // HU-31: Recordatorios a evaluadores
-    const [isReminderOpen, setIsReminderOpen] = useState(false);
-    const [reminderPreview, setReminderPreview] = useState(null);
-    const [reminderLoading, setReminderLoading] = useState(false);
     
     // Debounce solo al escribir en búsqueda; la carga inicial y los selectores son inmediatos
     useEffect(() => {
@@ -177,67 +172,6 @@ export default function Articles() {
         setIsReviewOpen(true);
     };
 
-    // HU-31: Consulta quiénes tienen evaluaciones pendientes y abre la confirmación
-    const handleOpenReminders = async () => {
-        setReminderLoading(true);
-        try {
-            const res = await getPendingReminders();
-            setReminderPreview(res.data);
-            setIsReminderOpen(true);
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'No se pudo consultar las evaluaciones pendientes.');
-        } finally {
-            setReminderLoading(false);
-        }
-    };
-
-    // HU-31: Envía los recordatorios y muestra el resultado
-    const handleSendReminders = async () => {
-        setReminderLoading(true);
-        try {
-            const res = await sendReviewReminders();
-            if (res.data.sent > 0) {
-                toast.success(res.data.message);
-            } else {
-                toast(res.data.message);
-            }
-            setIsReminderOpen(false);
-            setReminderPreview(null);
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'No se pudieron enviar los recordatorios.');
-        } finally {
-            setReminderLoading(false);
-        }
-    };
-
-    const renderReminderMessage = () => {
-        if (!reminderPreview) return null;
-        if (!reminderPreview.can_send) {
-            return <p>{reminderPreview.message}</p>;
-        }
-        if (reminderPreview.total_evaluators === 0) {
-            return <p>Todos los jurados ya entregaron sus evaluaciones. No hay recordatorios por enviar.</p>;
-        }
-        return (
-            <div className="flex flex-col gap-2">
-                <p>
-                    Se enviará un correo a <strong>{reminderPreview.total_evaluators}</strong> jurado(s)
-                    con <strong>{reminderPreview.total_pending_reviews}</strong> evaluación(es) pendiente(s).
-                    Quienes ya entregaron no recibirán el correo.
-                </p>
-                <ul className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                    {reminderPreview.evaluators.map((ev) => (
-                        <li key={ev.id} className="py-1">
-                            <span className="font-semibold text-slate-700">{ev.name}</span>
-                            <span className="text-slate-500"> ({ev.email})</span>
-                            <span className="text-slate-500"> – {ev.articles.length} pendiente(s)</span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        );
-    };
-
     const handleOpenUpload = (article, fixedType = 'CORREGIDA') => {
         setSelectedArticleForUpload(article);
         setUploadFixedType(fixedType);
@@ -293,25 +227,6 @@ export default function Articles() {
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
-                    {(isCommittee || isAdmin) && (
-                        <Tooltip
-                            text="Enviar recordatorio por correo a los jurados con evaluaciones pendientes"
-                            position="bottom"
-                            align="right"
-                        >
-                            <button
-                                type="button"
-                                onClick={handleOpenReminders}
-                                disabled={reminderLoading}
-                                className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800 shadow-xs hover:bg-amber-100 transition disabled:opacity-60"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                                </svg>
-                                <span>Notificar pendientes</span>
-                            </button>
-                        </Tooltip>
-                    )}
                     {canCreateArticle && (
                         <Tooltip
                             text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
@@ -634,7 +549,15 @@ export default function Articles() {
             <AssignEvaluatorsModal
                 isOpen={isAssignOpen}
                 onClose={() => setIsAssignOpen(false)}
-                onAssigned={fetchArticles}
+                onAssigned={(updatedArticle) => {
+                    if (updatedArticle?.id) {
+                        setArticles((prev) =>
+                            prev.map((a) => (a.id === updatedArticle.id ? updatedArticle : a))
+                        );
+                    } else {
+                        fetchArticles();
+                    }
+                }}
                 article={selectedArticleToAssign}
             />
             <ReviewModal
@@ -657,30 +580,6 @@ export default function Articles() {
                 fixedVersionType={uploadFixedType}
                 deadlines={deadlines}
                 onSuccess={fetchArticles}
-            />
-            <ConfirmActionModal
-                isOpen={isReminderOpen}
-                onClose={() => {
-                    setIsReminderOpen(false);
-                    setReminderPreview(null);
-                }}
-                onConfirm={
-                    reminderPreview?.can_send && reminderPreview?.total_evaluators > 0
-                        ? handleSendReminders
-                        : () => {
-                            setIsReminderOpen(false);
-                            setReminderPreview(null);
-                        }
-                }
-                title="Recordatorio a evaluadores"
-                message={renderReminderMessage()}
-                confirmText={
-                    reminderPreview?.can_send && reminderPreview?.total_evaluators > 0
-                        ? 'Enviar recordatorios'
-                        : 'Entendido'
-                }
-                variant="info"
-                loading={reminderLoading}
             />
         </div>
     );

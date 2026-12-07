@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { Calendar } from 'lucide-react';
 import { updateDeadlines, downloadCopyrightTemplate } from '../../api/articleApi';
+import Tooltip from '../ui/Tooltip';
 
 const toLocalInputValue = (isoString) => {
     if (!isoString) return '';
@@ -9,6 +11,67 @@ const toLocalInputValue = (isoString) => {
     const offsetMs = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - offsetMs).toISOString().slice(0, 16);
 };
+
+const DEADLINE_FIELDS = [
+    { key: 'submissions_deadline', label: 'Límite postulación inicial *' },
+    { key: 'reviews_deadline', label: 'Límite revisiones jurados *' },
+    { key: 'corrections_deadline', label: 'Límite correcciones *' },
+    { key: 'final_deadline', label: 'Límite entrega final *' },
+];
+
+function DeadlineDateField({ label, value, onChange, disabled }) {
+    const inputRef = useRef(null);
+
+    const openPicker = (target) => {
+        if (disabled || !target) return;
+        try {
+            target.focus();
+            target.showPicker?.();
+        } catch {
+            // Ignora si el navegador bloquea showPicker() fuera de un gesto soportado
+        }
+    };
+
+    return (
+        <div>
+            <label className="mb-1 block text-xs font-medium text-gray-700">{label}</label>
+            <div className="relative">
+                <input
+                    ref={inputRef}
+                    type="datetime-local"
+                    required
+                    disabled={disabled}
+                    value={value}
+                    onChange={onChange}
+                    onClick={(e) => {
+                        try {
+                            e.currentTarget.showPicker?.();
+                        } catch {
+                            // Navegadores sin soporte de showPicker()
+                        }
+                    }}
+                    className="h-10 w-full cursor-pointer rounded-lg border border-gray-300 bg-white pl-2.5 pr-11 text-xs outline-none transition focus:border-brand-500 disabled:cursor-not-allowed disabled:bg-gray-50 [&::-webkit-calendar-picker-indicator]:pointer-events-none [&::-webkit-calendar-picker-indicator]:opacity-0"
+                />
+                <Tooltip
+                    text="Seleccionar fecha y hora"
+                    position="top"
+                    align="right"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center"
+                >
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => openPicker(inputRef.current)}
+                        aria-label={`Seleccionar fecha para ${label.replace('*', '').trim()}`}
+                        className="p-1.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200/80 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 active:scale-95 transition-all duration-150 cursor-pointer disabled:pointer-events-none disabled:opacity-50"
+                    >
+                        <Calendar className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </Tooltip>
+            </div>
+        </div>
+    );
+}
 
 export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSaved }) {
     const [form, setForm] = useState({
@@ -89,57 +152,30 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                             Define las fechas límite de cada etapa y la plantilla oficial de cesión de derechos.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                    >
-                        ✕
-                    </button>
+                    <Tooltip text="Cerrar modal" position="bottom" align="right">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            disabled={saving}
+                            aria-label="Cerrar modal"
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:opacity-50"
+                        >
+                            ✕
+                        </button>
+                    </Tooltip>
                 </div>
 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 text-sm">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                            <label className="mb-1 block text-xs font-medium text-gray-700">Límite postulación inicial *</label>
-                            <input
-                                type="datetime-local"
-                                required
-                                value={form.submissions_deadline}
-                                onChange={(e) => setForm({ ...form, submissions_deadline: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-2.5 text-xs outline-none focus:border-brand-500"
+                        {DEADLINE_FIELDS.map(({ key, label }) => (
+                            <DeadlineDateField
+                                key={key}
+                                label={label}
+                                value={form[key]}
+                                disabled={saving}
+                                onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
                             />
-                        </div>
-                        <div>
-                            <label className="mb-1 block text-xs font-medium text-gray-700">Límite revisiones jurados *</label>
-                            <input
-                                type="datetime-local"
-                                required
-                                value={form.reviews_deadline}
-                                onChange={(e) => setForm({ ...form, reviews_deadline: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-2.5 text-xs outline-none focus:border-brand-500"
-                            />
-                        </div>
-                        <div>
-                            <label className="mb-1 block text-xs font-medium text-gray-700">Límite correcciones *</label>
-                            <input
-                                type="datetime-local"
-                                required
-                                value={form.corrections_deadline}
-                                onChange={(e) => setForm({ ...form, corrections_deadline: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-2.5 text-xs outline-none focus:border-brand-500"
-                            />
-                        </div>
-                        <div>
-                            <label className="mb-1 block text-xs font-medium text-gray-700">Límite entrega final *</label>
-                            <input
-                                type="datetime-local"
-                                required
-                                value={form.final_deadline}
-                                onChange={(e) => setForm({ ...form, final_deadline: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-2.5 text-xs outline-none focus:border-brand-500"
-                            />
-                        </div>
+                        ))}
                     </div>
 
                     <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
@@ -149,20 +185,26 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                         {deadlines?.copyright_template && (
                             <div className="mb-2 flex items-center justify-between rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs">
                                 <span className="text-gray-600">Plantilla vigente cargada</span>
-                                <button
-                                    type="button"
-                                    onClick={handleDownloadCurrent}
-                                    className="font-semibold text-brand-600 hover:underline"
+                                <Tooltip
+                                    text="Descargar la plantilla oficial de copyright vigente"
+                                    position="top"
+                                    align="right"
                                 >
-                                    📥 Descargar vigente
-                                </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadCurrent}
+                                        className="font-semibold text-brand-600 hover:underline cursor-pointer"
+                                    >
+                                        📥 Descargar vigente
+                                    </button>
+                                </Tooltip>
                             </div>
                         )}
                         <input
                             type="file"
                             accept=".pdf,application/pdf"
                             onChange={(e) => setTemplateFile(e.target.files?.[0] || null)}
-                            className="w-full rounded-lg border border-amber-300 bg-white p-2 text-xs file:mr-3 file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200"
+                            className="w-full cursor-pointer rounded-lg border border-amber-300 bg-white p-2 text-xs file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200"
                         />
                     </div>
 
@@ -171,14 +213,14 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                             type="button"
                             onClick={onClose}
                             disabled={saving}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50"
                         >
                             Cancelar
                         </button>
                         <button
                             type="submit"
                             disabled={saving}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 cursor-pointer disabled:opacity-50"
                         >
                             {saving ? 'Guardando...' : 'Guardar configuración'}
                         </button>

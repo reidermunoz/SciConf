@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from .models import (
     Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
-    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, Notification,
 )
 from .services import validate_session_rules, validate_slot_rules, times_overlap
 from django.contrib.auth import get_user_model
@@ -303,6 +303,21 @@ class AgendaSlotSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class NotificationSerializer(serializers.ModelSerializer):
+    article_title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Notification
+        fields = [
+            'id', 'recipient', 'target_role', 'article', 'article_title',
+            'type', 'title', 'message', 'is_read', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_article_title(self, obj):
+        return obj.article.title if obj.article_id and obj.article else None
+
+
 class AgendaSessionSerializer(serializers.ModelSerializer):
     room_name = serializers.CharField(source='room.name', read_only=True)
     room_capacity = serializers.IntegerField(source='room.capacity', read_only=True)
@@ -336,3 +351,18 @@ class AgendaSessionSerializer(serializers.ModelSerializer):
         if not ok:
             raise serializers.ValidationError({'error': err_msg})
         return attrs
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    article_title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Notification
+        fields = [
+            'id', 'recipient', 'target_role', 'article', 'article_title',
+            'type', 'title', 'message', 'is_read', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_article_title(self, obj):
+        return obj.article.title if obj.article_id and obj.article else None
