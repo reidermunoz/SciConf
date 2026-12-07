@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Outlet } from "react-router-dom";
-import { Toaster } from "react-hot-toast";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 
@@ -9,7 +8,7 @@ export default function AppLayout() {
     const [sidebarOpen, setSidebarOpen] = useState(false);
 
     return (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-slate-100 text-slate-800">
             <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
             <div className="lg:pl-64">
                 <Header onMenuClick={() => setSidebarOpen(true)} />
@@ -17,7 +16,6 @@ export default function AppLayout() {
                     <Outlet />
                 </main>
             </div>
-            <Toaster position="bottom-right" />
         </div>
-    )
+    );
 }

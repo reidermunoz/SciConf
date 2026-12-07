@@ -1,5 +1,11 @@
 from rest_framework import permissions
-from users.permissions import has_role
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_AUTHOR,
+    ACTIVE_ROLE_COMMITTEE,
+    has_role,
+    resolve_request_active_role,
+)
 
 ROLE_ADMIN = 'Administrador del Sistema'
 ROLE_COMMITTEE = 'Miembro Comité Científico'
@@ -9,7 +15,7 @@ ROLE_AUTHOR = 'Autor'
 class IsArticleAuthorOrReadOnly(permissions.BasePermission):
     """
     - Lectura (GET, HEAD, OPTIONS): Permitida para cualquier usuario autenticado.
-    - Creación (POST): Permitida solo para 'Autor' o 'Administrador del Sistema'.
+    - Creación (POST): Permitida solo cuando el rol activo es 'Autor' o 'Administrador del Sistema'.
     - Modificación (PUT, PATCH, DELETE): Exclusivamente para el autor propietario del artículo.
     """
 
@@ -21,9 +27,9 @@ class IsArticleAuthorOrReadOnly(permissions.BasePermission):
         if request.method in permissions.SAFE_METHODS:
             return True
         
-        # Para crear artículo, debe ser Autor o Administrador
+        # Para crear artículo, debe actuar como Autor o Administrador
         if request.method == 'POST':
-            return has_role(request.user, ROLE_AUTHOR, ROLE_ADMIN)
+            return resolve_request_active_role(request) in (ACTIVE_ROLE_AUTHOR, ACTIVE_ROLE_ADMIN)
         
         # Para otros métodos (PUT, PATCH, DELETE), se delega a has_object_permission
         return True
@@ -39,10 +45,10 @@ class IsArticleAuthorOrReadOnly(permissions.BasePermission):
     
 class IsCommitteeMemberOrAdmin(permissions.BasePermission):
     """
-    Permiso exclusivo para Miembros del Comité Científico (y Administrador).
-    Usado específicamente para deshabilitar artículos.
+    Permiso exclusivo para Miembros del Comité Científico (y Administrador)
+    actuando bajo su rol activo correspondiente.
     """
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        return has_role(request.user, ROLE_COMMITTEE, 'Miembro del Comité Científico', ROLE_ADMIN)
+        return resolve_request_active_role(request) in (ACTIVE_ROLE_COMMITTEE, ACTIVE_ROLE_ADMIN)

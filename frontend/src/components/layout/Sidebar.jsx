@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { HomeIcon, UsersIcon, DocumentIcon, LayersIcon, CalendarIcon, CloseIcon } from "./icons";
-import logoSciConf from "../../assets/SciConfWhiteCut.png";
+import SciConfBrand from "./SciConfBrand";
 import useAuth from "../../hooks/useAuth";
 
 export default function Sidebar({ open, onClose }) {
@@ -18,30 +18,36 @@ export default function Sidebar({ open, onClose }) {
         <>
             {/* Fondo oscuro detrás del menú en celular */}
             {open && (
-                <div className="fixed inset-0 z-30 bg-gray-900/50 lg:hidden" onClick={onClose} />
+                <div className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-[1px] lg:hidden" onClick={onClose} />
             )}
 
             <aside
-                className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-gray-200 bg-white
+                className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-800/80 bg-gradient-to-b from-slate-900 via-[#0f172a] to-[#172554] text-white shadow-xl
                     transition-transform duration-300 lg:translate-x-0
                     ${open ? "translate-x-0" : "-translate-x-full"}`}
             >
-                <div className="flex h-16 items-center justify-between px-6">
-                    <NavLink to="/" onClick={onClose} className="flex items-center gap-2">
-                        <img
-                            src={logoSciConf}
-                            alt="SciConf Logo"
-                            className="h-10 w-auto rounded-lg object-contain"
-                        />
+                <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 px-4 pt-4 pb-4">
+                    <NavLink
+                        to="/"
+                        onClick={onClose}
+                        className="flex w-full items-center justify-center gap-1 rounded-xl border border-white/10 bg-slate-800/70 px-3.5 py-2.5 transition-colors hover:bg-slate-800 focus:outline-none"
+                    >
+                        <SciConfBrand iconSize="h-9 w-9" textSize="text-xl" />
                     </NavLink>
-                    <button className="text-gray-500 lg:hidden" onClick={onClose} aria-label="Cerrar menú">
+                    <button
+                        className="shrink-0 rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white lg:hidden"
+                        onClick={onClose}
+                        aria-label="Cerrar menú"
+                    >
                         <CloseIcon />
                     </button>
                 </div>
 
-                <nav className="flex-1 overflow-y-auto px-4 py-4">
-                    <p className="mb-3 px-3 text-xs font-medium uppercase text-gray-400">Menú</p>
-                    <ul className="flex flex-col gap-1">
+                <nav className="flex-1 overflow-y-auto px-4 pb-5">
+                    <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Menú Principal
+                    </p>
+                    <ul className="flex flex-col gap-1.5">
                         {menu.map(({ to, label, icon: ItemIcon, end }) => (
                             <li key={to}>
                                 <NavLink
@@ -49,9 +55,11 @@ export default function Sidebar({ open, onClose }) {
                                     end={end}
                                     onClick={onClose}
                                     className={({ isActive }) =>
-                                        `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${isActive
-                                            ? "bg-brand-50 text-brand-500"
-                                            : "text-gray-700 hover:bg-gray-100"}`
+                                        `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                                            isActive
+                                                ? "bg-blue-600 text-white shadow-md shadow-blue-950/40"
+                                                : "text-slate-300 hover:bg-white/10 hover:text-white"
+                                        }`
                                     }
                                 >
                                     <ItemIcon />
@@ -61,7 +69,11 @@ export default function Sidebar({ open, onClose }) {
                         ))}
                     </ul>
                 </nav>
+
+                <div className="border-t border-white/10 px-6 py-3.5 text-[11px] text-slate-400">
+                    SciConf · Gestión Científica
+                </div>
             </aside>
         </>
-    )
+    );
 }

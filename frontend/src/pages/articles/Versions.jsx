@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import useAuth from '../../hooks/useAuth';
 import { getArticles, getMyReviews, getDeadlines } from '../../api/articleApi';
@@ -6,6 +6,9 @@ import UploadVersionModal from '../../components/articles/UploadVersionModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import DeadlinesConfigModal from '../../components/articles/DeadlinesConfigModal';
+import { TableSkeleton } from '../../components/ui/Skeletons';
+import Tooltip from '../../components/ui/Tooltip';
+import UserAvatar from '../../components/ui/UserAvatar';
 
 const STATUS_BADGE_MAP = {
     POSTULADO: { label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -39,7 +42,9 @@ const computeAverage = (o, r, t) => {
 
 export default function Versions() {
 
-    const { user: currentUser, isAdmin, isCommittee, isAuthor } = useAuth();
+    const { user: currentUser, activeRole, isAdmin, isCommittee, isAuthor } = useAuth();
+    const currentUserId = currentUser?.id;
+    const currentUserEmail = currentUser?.email;
 
     // Pestaña activa ('my-articles' o 'my-reviews')
     const [activeTab, setActiveTab] = useState(isCommittee && !isAuthor ? 'my-reviews' : 'my-articles');
@@ -49,6 +54,8 @@ export default function Versions() {
     const [myReviews, setMyReviews] = useState([]);
     const [deadlines, setDeadlines] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [loadedRole, setLoadedRole] = useState(null);
+    const requestIdRef = useRef(0);
 
     // Filtros y estado de supervisión (Admin)
     const [adminSearch, setAdminSearch] = useState('');
@@ -67,12 +74,19 @@ export default function Versions() {
 
     // Cargar datos en paralelo para reducir el tiempo total de espera
     const fetchData = useCallback(async (isManual = false) => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
+        setMyArticles([]);
+        setMyReviews([]);
 
         try {
             const tasks = [
                 getDeadlines()
-                    .then((deadRes) => setDeadlines(deadRes.data))
+                    .then((deadRes) => {
+                        if (requestIdRef.current === requestId) {
+                            setDeadlines(deadRes.data);
+                        }
+                    })
                     .catch(() => {
                         // Silencioso si aún no se configuran
                     }),
@@ -80,17 +94,18 @@ export default function Versions() {
 
             if (isAuthor || isAdmin) {
                 tasks.push(
-                    getArticles().then((artRes) => {
+                    getArticles({ active_role: activeRole }).then((artRes) => {
+                        if (requestIdRef.current !== requestId) return;
                         const filtered = isAdmin
                             ? artRes.data
                             : artRes.data.filter(
                                   (a) =>
-                                      a.author === currentUser?.id ||
+                                      a.author === currentUserId ||
                                       (a.coauthors || []).some(
                                           (c) =>
                                               c.email &&
-                                              currentUser?.email &&
-                                              c.email.toLowerCase() === currentUser.email.toLowerCase()
+                                              currentUserEmail &&
+                                              c.email.toLowerCase() === currentUserEmail.toLowerCase()
                                       )
                               );
                         setMyArticles(filtered);
@@ -100,7 +115,8 @@ export default function Versions() {
 
             if (isCommittee) {
                 tasks.push(
-                    getMyReviews().then((revRes) => {
+                    getMyReviews({ active_role: activeRole }).then((revRes) => {
+                        if (requestIdRef.current !== requestId) return;
                         setMyReviews(revRes.data);
                     })
                 );
@@ -108,18 +124,34 @@ export default function Versions() {
 
             await Promise.all(tasks);
 
-            if (isManual) {
-                toast.success('Versiones y revisiones actualizadas');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                if (isManual) {
+                    toast.success('Versiones y revisiones actualizadas');
+                }
             }
         } catch {
-            toast.error('Error al cargar la información de versiones y revisiones');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                toast.error('Error al cargar la información de versiones y revisiones');
+            }
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                setLoading(false);
+            }
         }
-    }, [currentUser?.id, isAdmin, isCommittee, isAuthor]);
+    }, [currentUserId, currentUserEmail, activeRole, isAdmin, isCommittee, isAuthor]);
+
     useEffect(() => {
+        setLoading(true);
+        setMyArticles([]);
+        setMyReviews([]);
+        setExpandedReviewsMap({});
+        setAdminSearch('');
+        setAdminStatusFilter('');
+        setActiveTab(isCommittee && !isAuthor && !isAdmin ? 'my-reviews' : 'my-articles');
         fetchData();
-    }, [fetchData]);
+    }, [activeRole, isAdmin, isCommittee, isAuthor, fetchData]);
 
     const toggleAdminReviews = (articleId) => {
         setExpandedReviewsMap((prev) => ({ ...prev, [articleId]: !prev[articleId] }));
@@ -135,6 +167,9 @@ export default function Versions() {
           })
         : myArticles;
 
+    const showLoading = loading || loadedRole !== activeRole;
+    const effectiveTab = isCommittee ? 'my-reviews' : activeTab;
+
     return (
         <div className="flex flex-col gap-6">
             
@@ -148,30 +183,35 @@ export default function Versions() {
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={() => fetchData(true)}
-                        disabled={loading}
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                        title="Actualizar datos desde la base de datos"
+                    <Tooltip
+                        text="Actualizar datos desde la base de datos"
+                        position="bottom"
+                        align={isAdmin ? 'center' : 'right'}
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
+                        <button
+                            type="button"
+                            onClick={() => fetchData(true)}
+                            disabled={showLoading}
+                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
                         >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
-                        <span>Actualizar</span>
-                    </button>
-                    {(isAdmin || isCommittee) && (
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                            >
+                                <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                />
+                            </svg>
+                            <span>Actualizar</span>
+                        </button>
+                    </Tooltip>
+                    {isAdmin && (
                         <button
                             type="button"
                             onClick={() => setIsDeadlinesOpen(true)}
@@ -189,37 +229,35 @@ export default function Versions() {
                     <button
                         onClick={() => setActiveTab('my-articles')}
                         className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
-                            activeTab === 'my-articles'
+                            effectiveTab === 'my-articles'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        📄 Artículos y Versiones ({displayedArticles.length})
+                        📄 Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})
                     </button>
                 )}
                 {isCommittee && (
                     <button
                         onClick={() => setActiveTab('my-reviews')}
                         className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
-                            activeTab === 'my-reviews'
+                            effectiveTab === 'my-reviews'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        ⚖️ Mis Revisiones Asignadas ({myReviews.length} / 3)
+                        ⚖️ Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})
                     </button>
                 )}
             </div>
             
-            {/* Contenido según pestaña */}
-            {loading ? (
-                <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center text-gray-500">
-                    Cargando información...
-                </div>
-            ) : activeTab === 'my-articles' ? (
+            {/* Contenido según pestaña y rol activo */}
+            {showLoading ? (
+                <TableSkeleton rows={5} asTable />
+            ) : !isCommittee && effectiveTab === 'my-articles' ? (
 
                 /* TAB 1: Artículos (Autor o Supervisión Global Admin) */
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 transition-opacity duration-200">
                     {isAdmin && (
                         <div className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs sm:grid-cols-2">
                             <div>
@@ -331,7 +369,7 @@ export default function Versions() {
                             const isExpanded = Boolean(expandedReviewsMap[art.id]);
 
                             return (
-                                <div key={art.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
+                                <div key={art.id} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
                                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                         <div className="flex-1">
                                             <div className="flex flex-wrap items-center gap-2">
@@ -348,9 +386,21 @@ export default function Versions() {
                                                 )}
                                             </div>
                                             <h3 className="mt-1.5 text-lg font-bold text-gray-800">{art.title}</h3>
-                                            <p className="text-xs text-gray-500 mt-0.5">
-                                                Autor principal: <span className="font-medium text-gray-700">{art.author_name}</span>
-                                            </p>
+                                            <div className="mt-1 flex items-center gap-2 text-xs text-gray-500">
+                                                <UserAvatar
+                                                    src={
+                                                        art.author === currentUser?.id
+                                                            ? currentUser?.avatar || art.author_avatar
+                                                            : art.author_avatar
+                                                    }
+                                                    name={art.author_name}
+                                                    size="xs"
+                                                    variant="brand"
+                                                />
+                                                <span>
+                                                    Autor principal: <span className="font-medium text-gray-700">{art.author_name}</span>
+                                                </span>
+                                            </div>
 
                                             {/* Coautores si existen */}
                                             {art.coauthors && art.coauthors.length > 0 && (
@@ -382,18 +432,19 @@ export default function Versions() {
                                             </button>
                                         ) : uploadConfig && (
                                             <div className="flex flex-col items-end gap-1 shrink-0">
-                                                <button
-                                                    onClick={() => {
-                                                        setSelectedArticleForUpload(art);
-                                                        setUploadFixedType(uploadConfig.fixedType);
-                                                        setIsUploadOpen(true);
-                                                    }}
-                                                    disabled={!uploadConfig.enabled}
-                                                    title={uploadConfig.title}
-                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
-                                                >
-                                                    {uploadConfig.label}
-                                                </button>
+                                                <Tooltip text={uploadConfig.title} position="bottom" align="right">
+                                                    <button
+                                                        onClick={() => {
+                                                            setSelectedArticleForUpload(art);
+                                                            setUploadFixedType(uploadConfig.fixedType);
+                                                            setIsUploadOpen(true);
+                                                        }}
+                                                        disabled={!uploadConfig.enabled}
+                                                        className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                                    >
+                                                        {uploadConfig.label}
+                                                    </button>
+                                                </Tooltip>
                                                 {!isPrincipalAuthor && (
                                                     <span className="text-[11px] text-amber-700">
                                                         Autor responsable: {art.author_name}
@@ -479,9 +530,21 @@ export default function Versions() {
                                                 <div className="grid gap-2 sm:grid-cols-3">
                                                     {reviews.map((r) => (
                                                         <div key={r.id} className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
-                                                            <span className="font-medium text-gray-800 truncate mr-2">
-                                                                {r.evaluator_name}
-                                                            </span>
+                                                            <div className="flex items-center gap-2 min-w-0 mr-2">
+                                                                <UserAvatar
+                                                                    src={
+                                                                        r.evaluator === currentUser?.id
+                                                                            ? currentUser?.avatar || r.evaluator_avatar
+                                                                            : r.evaluator_avatar
+                                                                    }
+                                                                    name={r.evaluator_name}
+                                                                    size="xs"
+                                                                    variant="brand"
+                                                                />
+                                                                <span className="font-medium text-gray-800 truncate">
+                                                                    {r.evaluator_name}
+                                                                </span>
+                                                            </div>
                                                             {r.is_approved !== null ? (
                                                                 <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                                                                     Evaluado
@@ -521,9 +584,21 @@ export default function Versions() {
                                                                 return (
                                                                     <div key={r.id} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 text-xs">
                                                                         <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                                                            <span className="font-semibold text-gray-800">
-                                                                                {r.evaluator_name}
-                                                                            </span>
+                                                                            <div className="flex items-center gap-2">
+                                                                                <UserAvatar
+                                                                                    src={
+                                                                                        r.evaluator === currentUser?.id
+                                                                                            ? currentUser?.avatar || r.evaluator_avatar
+                                                                                            : r.evaluator_avatar
+                                                                                    }
+                                                                                    name={r.evaluator_name}
+                                                                                    size="xs"
+                                                                                    variant="brand"
+                                                                                />
+                                                                                <span className="font-semibold text-gray-800">
+                                                                                    {r.evaluator_name}
+                                                                                </span>
+                                                                            </div>
                                                                             <div className="flex items-center gap-1.5">
                                                                                 {avg && (
                                                                                     <span className="rounded bg-white border border-gray-200 px-2 py-0.5 font-semibold text-gray-700">
@@ -617,7 +692,7 @@ export default function Versions() {
             ) : (
                 
                 /* TAB 2: Revisiones Asignadas (Miembro Comité) */
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 transition-opacity duration-200">
                     {myReviews.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center">
                             <p className="text-gray-600 font-medium">No tienes artículos asignados para revisar.</p>
@@ -666,7 +741,7 @@ export default function Versions() {
                                       };
 
                                 return (
-                                    <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-5 shadow-xs">
+                                    <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
                                         <div>
                                             {/* Línea temática y fecha límite */}
                                             <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -678,19 +753,24 @@ export default function Versions() {
                                                     <span className="text-xs font-semibold text-gray-400">Revisión #{rev.id}</span>
                                                 )}
                                                 {phaseDeadline?.date && (
-                                                    <span
-                                                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                                                            isExpired
-                                                                ? 'border-rose-200 bg-rose-50 text-rose-700'
-                                                                : isExpiringSoon
-                                                                ? 'border-amber-300 bg-amber-50 text-amber-800 animate-pulse'
-                                                                : 'border-gray-200 bg-gray-50 text-gray-600'
-                                                        }`}
-                                                        title={`${phaseDeadline.label}: ${new Date(phaseDeadline.date).toLocaleString()}`}
+                                                    <Tooltip
+                                                        text={`${phaseDeadline.label}: ${new Date(phaseDeadline.date).toLocaleString()}`}
+                                                        position="top"
+                                                        align="right"
                                                     >
-                                                        {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
-                                                        {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
-                                                    </span>
+                                                        <span
+                                                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                                                isExpired
+                                                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                                                    : isExpiringSoon
+                                                                    ? 'border-amber-300 bg-amber-50 text-amber-800 animate-pulse'
+                                                                    : 'border-gray-200 bg-gray-50 text-gray-600'
+                                                            }`}
+                                                        >
+                                                            {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
+                                                            {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
+                                                        </span>
+                                                    </Tooltip>
                                                 )}
                                             </div>
 

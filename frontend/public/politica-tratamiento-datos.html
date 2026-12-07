@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Política de Tratamiento de Datos Personales · SciConf</title>
+    <link rel="icon" type="image/png" href="/SciConfLogo.png" />
+    <style>
+        :root {
+            --brand-dark: #0f172a;
+            --brand-navy: #1e3a8a;
+            --brand-primary: #465fff;
+            --text-main: #1e293b;
+            --text-muted: #475569;
+            --border-color: #e2e8f0;
+            --bg-page: #f8fafc;
+        }
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.65;
+        }
+        header.hero {
+            background: linear-gradient(135deg, var(--brand-dark) 0%, #172554 55%, var(--brand-navy) 100%);
+            color: #ffffff;
+            padding: 2.5rem 1.5rem;
+        }
+        .container {
+            max-width: 860px;
+            margin: 0 auto;
+        }
+        .brand-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .brand-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.65rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 0.75rem;
+            padding: 0.45rem 0.9rem;
+            font-weight: 700;
+            font-size: 1.05rem;
+            letter-spacing: -0.01em;
+        }
+        .brand-badge img {
+            width: 28px;
+            height: 28px;
+            object-fit: contain;
+        }
+        .brand-badge span.accent {
+            color: #93c5fd;
+        }
+        .print-btn {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 0.6rem;
+            padding: 0.5rem 0.95rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        .print-btn:hover {
+            background: rgba(255, 255, 255, 0.24);
+        }
+        header.hero h1 {
+            margin: 1.25rem 0 0.4rem;
+            font-size: 1.75rem;
+            line-height: 1.25;
+        }
+        header.hero p.subtitle {
+            margin: 0;
+            color: #cbd5e1;
+            font-size: 0.95rem;
+        }
+        main {
+            padding: 2rem 1.5rem 3.5rem;
+        }
+        article.card {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 2rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        }
+        .meta-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            justify-content: space-between;
+            padding-bottom: 1.25rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+        h2 {
+            font-size: 1.12rem;
+            color: var(--brand-dark);
+            margin: 1.65rem 0 0.6rem;
+        }
+        h2:first-of-type {
+            margin-top: 0;
+        }
+        p {
+            margin: 0.5rem 0;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+        ul {
+            margin: 0.5rem 0 0.75rem;
+            padding-left: 1.3rem;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+        li {
+            margin-bottom: 0.4rem;
+        }
+        .notice-box {
+            margin-top: 1.5rem;
+            padding: 1rem 1.2rem;
+            border-radius: 0.75rem;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1e3a8a;
+            font-size: 0.9rem;
+        }
+        footer {
+            text-align: center;
+            margin-top: 1.5rem;
+            font-size: 0.82rem;
+            color: #64748b;
+        }
+        @media (max-width: 640px) {
+            article.card {
+                padding: 1.35rem;
+            }
+            header.hero h1 {
+                font-size: 1.4rem;
+            }
+        }
+        @media print {
+            body {
+                background: #ffffff;
+            }
+            .print-btn {
+                display: none;
+            }
+            article.card {
+                border: none;
+                box-shadow: none;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="hero">
+        <div class="container">
+            <div class="brand-row">
+                <div class="brand-badge">
+                    <img src="/SciConfLogo.png" alt="Logo SciConf" />
+                    <span>Sci<span class="accent">Conf</span></span>
+                </div>
+                <button type="button" class="print-btn" onclick="window.print()">
+                    Imprimir / Guardar PDF
+                </button>
+            </div>
+            <h1>Política de Tratamiento de Datos Personales</h1>
+            <p class="subtitle">
+                Lineamientos de privacidad y protección de información para autores, evaluadores y organizadores en la gestión de conferencias científicas.
+            </p>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <article class="card">
+                <div class="meta-bar">
+                    <span><strong>Plataforma:</strong> SciConf — Gestión de Conferencias Científicas</span>
+                    <span><strong>Versión vigente:</strong> 1.0 (2026)</span>
+                </div>
+
+                <h2>1. Objeto y alcance</h2>
+                <p>
+                    La presente Política de Tratamiento de Datos Personales establece los criterios mediante los cuales la plataforma <strong>SciConf</strong> y el Comité Organizador de la conferencia recolectan, almacenan, utilizan, circulan y protegen los datos personales suministrados por los titulares durante el registro de usuarios, la postulación de artículos científicos, la evaluación por pares y la programación de ponencias.
+                </p>
+
+                <h2>2. Datos personales recolectados</h2>
+                <p>Para el funcionamiento académico y administrativo del evento, la plataforma solicita y almacena los siguientes datos:</p>
+                <ul>
+                    <li><strong>Datos de identificación y contacto:</strong> nombre completo, apellidos, nombre de usuario, correo electrónico institucional o personal y número telefónico (opcional).</li>
+                    <li><strong>Datos académicos y profesionales:</strong> institución o afiliación académica, rol dentro del evento (Autor, Miembro del Comité Científico o Administrador) y coautorías declaradas en los envíos.</li>
+                    <li><strong>Información editorial y de ponencias:</strong> títulos, resúmenes, líneas temáticas, archivos en formato PDF, documentos de cesión de derechos (copyright), evaluaciones, calificaciones y comentarios académicos.</li>
+                    <li><strong>Registros técnicos de seguridad:</strong> credenciales cifradas, tokens de sesión y verificaciones anti-automatización (CAPTCHA) necesarios para proteger la cuenta.</li>
+                </ul>
+
+                <h2>3. Finalidad del tratamiento</h2>
+                <p>Los datos personales recolectados serán tratados exclusivamente para las siguientes finalidades legítimas:</p>
+                <ul>
+                    <li>Gestionar el registro, autenticación, recuperación de acceso y control de roles dentro de la plataforma.</li>
+                    <li>Administrar el proceso de recepción, revisión por pares (evaluación por el Comité Científico), emisión de avales de presentación o publicación y seguimiento de versiones de artículos.</li>
+                    <li>Elaborar y publicar la agenda oficial de ponencias, asignando salas, fechas y horarios de presentación sin divulgar información sensible de contacto privado.</li>
+                    <li>Enviar notificaciones operativas por correo electrónico relacionadas con recuperación de contraseña, dictámenes de evaluación o cambios en la programación oficial de la conferencia.</li>
+                </ul>
+
+                <h2>4. Confidencialidad y medidas de seguridad</h2>
+                <p>
+                    SciConf implementa medidas técnicas y organizativas razonables para salvaguardar la integridad y confidencialidad de la información, incluyendo cifrado de contraseñas, autenticación basada en tokens firmados, control estricto de acceso por roles y separación de permisos administrativos y editoriales.
+                </p>
+
+                <h2>5. Derechos de los titulares</h2>
+                <p>
+                    De conformidad con la normativa aplicable de protección de datos personales (incluyendo la Ley 1581 de 2012 en Colombia y principios internacionales equivalentes), todo titular tiene derecho a:
+                </p>
+                <ul>
+                    <li>Conocer, actualizar y rectificar sus datos personales en cualquier momento desde la sección <em>Mi Perfil</em> o mediante solicitud al comité organizador.</li>
+                    <li>Solicitar prueba de la autorización otorgada al momento del registro.</li>
+                    <li>Ser informado sobre el uso que se ha dado a sus datos personales dentro de la conferencia.</li>
+                    <li>Solicitar la desactivación o supresión de su cuenta cuando no exista un deber legal o histórico académico que requiera conservar la trazabilidad editorial.</li>
+                </ul>
+
+                <h2>6. Vigencia y autorización</h2>
+                <p>
+                    Al marcar la casilla de aceptación en el formulario de registro de SciConf, el usuario manifiesta de manera libre, previa, expresa e informada que conoce y acepta los términos de esta Política de Tratamiento de Datos Personales para la gestión integral de la conferencia científica.
+                </p>
+
+                <div class="notice-box">
+                    <strong>Contacto y soporte sobre privacidad:</strong> Si requieres actualizar información adicional, ejercer tus derechos sobre datos personales o reportar alguna novedad, comunícate con la coordinación o el Administrador del Sistema de la conferencia.
+                </div>
+            </article>
+
+            <footer>
+                © 2026 SciConf · Documento informativo de Tratamiento de Datos Personales
+            </footer>
+        </div>
+    </main>
+</body>
+</html>

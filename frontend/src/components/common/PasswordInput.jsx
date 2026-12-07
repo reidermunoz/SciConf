@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Tooltip from "../ui/Tooltip";
 
 export default function PasswordInput({ className, ...inputProps }) {
     const [visible, setVisible] = useState(false);
@@ -11,13 +12,18 @@ export default function PasswordInput({ className, ...inputProps }) {
                 type={visible ? "text" : "password"}
                 className={`${className} pl-3.5 pr-12`}
             />
-            <button
-                type="button"
-                onClick={() => setVisible((current) => !current)}
-                aria-label={actionLabel}
-                title={actionLabel}
-                className="absolute inset-y-0 right-0 flex items-center px-3.5 text-gray-500 transition hover:text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+            <Tooltip
+                text={actionLabel}
+                position="top"
+                align="right"
+                className="absolute inset-y-0 right-0 flex items-center"
             >
+                <button
+                    type="button"
+                    onClick={() => setVisible((current) => !current)}
+                    aria-label={actionLabel}
+                    className="flex h-full items-center px-3.5 text-gray-500 transition hover:text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+                >
                 <svg
                     xmlns="http://www.w3.org/2000/svg"
                     className="size-5"
@@ -58,7 +64,8 @@ export default function PasswordInput({ className, ...inputProps }) {
                         />
                     )}
                 </svg>
-            </button>
+                </button>
+            </Tooltip>
         </div>
     );
 }

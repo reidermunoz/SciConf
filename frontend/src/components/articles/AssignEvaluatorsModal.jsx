@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { assignEvaluators, getSuggestedEvaluators } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
+import Tooltip from '../ui/Tooltip';
+import UserAvatar from '../ui/UserAvatar';
 
 export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, article }) {
     const { user: currentUser } = useAuth();
@@ -84,17 +86,39 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
         toggleCandidate(currentCandidate);
     };
 
-    const handleRandomAssign = async () => {
-        setSaving(true);
-        try {
-            const res = await assignEvaluators(article.id);
-            toast.success(res.data?.message || 'Jurados asignados aleatoriamente');
-            onAssigned();
-            onClose();
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'No se pudo realizar la asignación aleatoria.');
-        } finally {
-            setSaving(false);
+    const handleRandomAssign = () => {
+        const baseIds = selectedIds.length >= 3 ? [...evaluatedIds] : [...selectedIds];
+        const needed = 3 - baseIds.length;
+
+        if (needed <= 0) {
+            toast('Los 3 jurados ya completaron su evaluación y no pueden modificarse.');
+            return;
+        }
+
+        const eligible = candidates.filter(
+            (c) => !c.has_conflict && !c.is_full && !baseIds.includes(c.id)
+        );
+
+        if (eligible.length === 0) {
+            toast.error('No hay más jurados elegibles disponibles (sin conflicto ni cupo lleno).');
+            return;
+        }
+
+        // Selección aleatoria (Fisher-Yates) solo en el estado local hasta completar 3 jurados
+        const shuffled = [...eligible];
+        for (let i = shuffled.length - 1; i > 0; i -= 1) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        const pickedIds = shuffled.slice(0, needed).map((c) => c.id);
+        const nextSelected = [...baseIds, ...pickedIds];
+        setSelectedIds(nextSelected);
+
+        if (nextSelected.length === 3) {
+            toast.success('Jurados preseleccionados aleatoriamente. Confirma con Guardar (3/3).');
+        } else {
+            toast(`Se preseleccionaron ${nextSelected.length} de 3 jurados elegibles disponibles.`);
         }
     };
 
@@ -158,11 +182,8 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                         ✨ Sugerir por temática
                     </button>
                     {currentCandidate && (
-                        <button
-                            type="button"
-                            onClick={handleSelfAssign}
-                            disabled={loading || saving || isSelfDisabled}
-                            title={
+                        <Tooltip
+                            text={
                                 currentCandidate.has_conflict
                                     ? 'Conflicto de interés: eres autor o coautor del artículo'
                                     : currentCandidate.is_full
@@ -171,14 +192,22 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                     ? 'Ya enviaste tu evaluación'
                                     : ''
                             }
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                                selectedIds.includes(currentUser.id)
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                            }`}
+                            position="bottom"
+                            align="center"
                         >
-                            {selectedIds.includes(currentUser.id) ? '✓ Autoasignado' : '🙋 Autoasignarme'}
-                        </button>
+                            <button
+                                type="button"
+                                onClick={handleSelfAssign}
+                                disabled={loading || saving || isSelfDisabled}
+                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                    selectedIds.includes(currentUser.id)
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                                {selectedIds.includes(currentUser.id) ? '✓ Autoasignado' : '🙋 Autoasignarme'}
+                            </button>
+                        </Tooltip>
                     )}
                     <button
                         type="button"
@@ -236,6 +265,16 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                                 disabled={isDisabled}
                                                 onChange={() => toggleCandidate(c)}
                                                 className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
+                                            />
+                                            <UserAvatar
+                                                src={
+                                                    c.is_current_user
+                                                        ? currentUser?.avatar || c.avatar
+                                                        : c.avatar
+                                                }
+                                                name={c.full_name}
+                                                size="sm"
+                                                variant="brand"
                                             />
                                             <div>
                                                 <div className="flex flex-wrap items-center gap-1.5">

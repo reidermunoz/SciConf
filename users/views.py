@@ -4,7 +4,7 @@ from rest_framework import status
 from django.shortcuts import render
 from rest_framework import viewsets, permissions, status
 from .models import User, Role
-from .serializers import UserSerializer, RoleSerializer
+from .serializers import UserSerializer, RoleSerializer, resolve_user_avatar_url
 from .permissions import IsAdminOrCommittee, IsAdminUser, CanCreateUser, has_role, ADMIN, COMMITTEE, COMMITTEE_ROLES
 from django.db import models
 
@@ -106,6 +106,7 @@ class LoginView(APIView):
                     'last_name': user.last_name,
                     'phone': user.phone or "",
                     'institution': user.institution or "",
+                    'avatar': resolve_user_avatar_url(user.avatar, request=request),
                     'roles': list(user.roles.values_list('name', flat=True)),
                     'is_active': user.is_active,
                 }

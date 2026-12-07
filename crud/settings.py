@@ -95,11 +95,13 @@ DATABASES = {
         "USER": os.environ.get('DB_USER', ''),
         "PASSWORD": os.environ.get('DB_PASSWORD', ''),
         "HOST": os.environ.get('DB_HOST', ''),
-        "PORT": os.getenv('DB_PORT', '5432'),
-        # Reutiliza la conexión con la base remota (Supabase) en lugar de abrir una
-        # nueva, con su handshake SSL, en cada petición.
-        "CONN_MAX_AGE": 60,
+        "PORT": os.getenv('DB_PORT', '6543'),
+        # En el pooler de Supabase (puerto 5432 = session mode, máx 15 clientes;
+        # puerto 6543 = transaction mode), CONN_MAX_AGE debe ser 0 para liberar la
+        # conexión del pooler al terminar cada request y no saturar el límite de 15.
+        "CONN_MAX_AGE": int(os.getenv('DB_CONN_MAX_AGE', '0')),
         "CONN_HEALTH_CHECKS": True,
+        "DISABLE_SERVER_SIDE_CURSORS": True,
     }
 }
 
@@ -159,11 +161,17 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER)
 
 
+from corsheaders.defaults import default_headers
+
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://localhost:5174",
 ]
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "x-active-role",
+)
 
 
 REST_FRAMEWORK = {

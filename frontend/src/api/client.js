@@ -6,12 +6,37 @@ const client = axios.create({
     baseURL,
 });
 
-// Interceptor de solicitud: agrega el token JWT a cada request si existe
+const ROLE_HEADER_MAP = {
+    'Administrador del Sistema': 'ADMIN',
+    'Miembro Comité Científico': 'COMMITTEE',
+    'Miembro del Comité Científico': 'COMMITTEE',
+    'Autor': 'AUTHOR',
+};
+
+// Interceptor de solicitud: agrega el token JWT y el rol activo (X-Active-Role) a cada request
 client.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem('access_token');
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
+        }
+        try {
+            const rawUser = localStorage.getItem('user');
+            if (rawUser) {
+                const parsedUser = JSON.parse(rawUser);
+                const userRoles = Array.isArray(parsedUser?.roles)
+                    ? parsedUser.roles
+                    : parsedUser?.role
+                    ? [parsedUser.role]
+                    : [];
+                const activeRole =
+                    parsedUser?.active_role || (userRoles.length === 1 ? userRoles[0] : '');
+                if (activeRole) {
+                    config.headers['X-Active-Role'] = ROLE_HEADER_MAP[activeRole] || activeRole;
+                }
+            }
+        } catch {
+            // Ignorar si localStorage no contiene un JSON válido
         }
         return config;
     },

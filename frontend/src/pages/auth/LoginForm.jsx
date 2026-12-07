@@ -3,7 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { loginUser, getCaptcha } from "../../api/userApi";
 import { updateAuthUser } from "../../hooks/useAuth";
 import PasswordInput from "../../components/common/PasswordInput";
-import logoSciConf from "../../assets/SciConfWhiteCut.png";
+import AuthLayout from "../../components/layout/AuthLayout";
+import Tooltip from "../../components/ui/Tooltip";
+import UserAvatar from "../../components/ui/UserAvatar";
 
 const ROLE_DESCRIPTIONS = {
     "Administrador del Sistema": "Gestión completa de usuarios, roles, artículos y configuración.",
@@ -120,19 +122,19 @@ export default function LoginForm() {
         loadCaptcha();
     };
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12 sm:px-6 lg:px-8">
-            <div className="w-full max-w-md">
-                {/* Tarjeta del Formulario */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-                    {/* Logo centrado en lugar del título */}
-                    <div className="mb-6 flex justify-center">
-                        <img
-                            src={logoSciConf}
-                            alt="SciConf Logo"
-                            className="h-16 w-auto rounded-2xl object-contain shadow-xs"
-                        />
-                    </div>
-                    {error && (
+        <AuthLayout maxWidth="max-w-md">
+            {/* Tarjeta del Formulario */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+                {/* Encabezado limpio sin logo duplicado */}
+                <div className="mb-6">
+                    <h2 className="text-2xl font-bold tracking-tight text-gray-900">
+                        Bienvenido de nuevo
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                        Ingresa tus credenciales para acceder a SciConf
+                    </p>
+                </div>
+                {error && (
                         <div className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-600">
                             {error}
                         </div>
@@ -207,28 +209,30 @@ export default function LoginForm() {
                                 ) : (
                                     <div className="h-11 w-40 animate-pulse rounded-lg bg-gray-200" />
                                 )}
-                                <button
-                                    type="button"
-                                    onClick={loadCaptcha}
-                                    disabled={captchaLoading}
-                                    title="Generar nuevo código"
-                                    className="flex size-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-100 hover:text-brand-600"
-                                >
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        className={`size-5 ${captchaLoading ? "animate-spin" : ""}`}
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
+                                <Tooltip text="Generar nuevo código" position="bottom" align="center">
+                                    <button
+                                        type="button"
+                                        onClick={loadCaptcha}
+                                        disabled={captchaLoading}
+                                        aria-label="Generar nuevo código"
+                                        className="flex size-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-100 hover:text-brand-600"
                                     >
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            strokeWidth={2}
-                                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                        />
-                                    </svg>
-                                </button>
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            className={`size-5 ${captchaLoading ? "animate-spin" : ""}`}
+                                            fill="none"
+                                            viewBox="0 0 24 24"
+                                            stroke="currentColor"
+                                        >
+                                            <path
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                                strokeWidth={2}
+                                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                            />
+                                        </svg>
+                                    </button>
+                                </Tooltip>
                             </div>
                             <input
                                 id="captcha_input"
@@ -265,16 +269,28 @@ export default function LoginForm() {
                         </Link>
                     </p>
                 </div>
-            </div>
 
             {/* Ventana modal para elegir rol cuando el usuario tiene más de uno */}
             {pendingSession && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4 backdrop-blur-[1px]">
                     <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
-                        <h2 className="text-lg font-bold text-gray-900">
-                            Selecciona tu rol para iniciar
-                        </h2>
-                        <p className="mt-1 text-sm text-gray-500">
+                        <div className="flex items-center gap-3">
+                            <UserAvatar
+                                user={pendingSession.user}
+                                name={pendingSession.user.first_name || pendingSession.user.username}
+                                size="lg"
+                                variant="gradient"
+                            />
+                            <div>
+                                <h2 className="text-lg font-bold text-gray-900">
+                                    Selecciona tu rol para iniciar
+                                </h2>
+                                <p className="text-xs text-gray-500">
+                                    @{pendingSession.user.username}
+                                </p>
+                            </div>
+                        </div>
+                        <p className="mt-3 text-sm text-gray-500">
                             Hola{" "}
                             <span className="font-medium text-gray-800">
                                 {pendingSession.user.first_name || pendingSession.user.username}
@@ -336,6 +352,6 @@ export default function LoginForm() {
                     </div>
                 </div>
             )}
-        </div>
+        </AuthLayout>
     );
 }

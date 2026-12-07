@@ -2,6 +2,7 @@ import json
 from django.db import transaction
 from django.http import FileResponse
 from rest_framework import viewsets, permissions, status
+from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.db.models import Q
 from .models import Article
@@ -11,18 +12,33 @@ from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.utils import timezone
 
-from .models import Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline, ArticleStatus, VersionType
+from .models import (
+    Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
+    ArticleStatus, VersionType,
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus
+)
 from .serializers import (
     ArticleSerializer, ArticleCoAuthorSerializer, ArticleVersionSerializer,
-    ArticleReviewSerializer, ConferenceDeadlineSerializer
+    ArticleReviewSerializer, ConferenceDeadlineSerializer,
+    ConferenceScheduleConfigSerializer, RoomSerializer,
+    AgendaSessionSerializer, AgendaSlotSerializer
 )
 
-from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, has_role, ROLE_ADMIN, ROLE_COMMITTEE
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    resolve_request_active_role,
+)
+from .permissions import IsArticleAuthorOrReadOnly, IsCommitteeMemberOrAdmin, ROLE_ADMIN, ROLE_COMMITTEE
 from .services import (
     can_submit_or_edit_initial_version, can_submit_corrections, can_submit_final_version,
     assign_evaluators_to_article, assign_evaluators_to_all_submitted,
     suggest_evaluators_for_article,
-    check_and_update_review_decision, check_and_update_endorsements
+    check_and_update_review_decision, check_and_update_endorsements,
+    ELIGIBLE_AGENDA_STATUSES, get_or_create_schedule_config,
+    auto_generate_agenda, publish_conference_agenda,
+    notify_slot_authors, notify_removed_slot_authors, _collect_article_recipients,
+    build_dashboard_summary
 )
 
 
@@ -39,20 +55,30 @@ class ArticleViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
     
     def get_queryset(self):
+        user = self.request.user
         # 'reviews__evaluator' evita una consulta por cada revisión (evaluator_name)
         queryset = (
             Article.objects
             .select_related('author')
             .prefetch_related('versions', 'coauthors', 'reviews__evaluator')
-            .all()
+            .filter(is_active=True)
         )
-        # Los artículos deshabilitados desaparecen de las consultas
-        queryset = queryset.filter(is_active=True)
-        # Los Autores visualizan sus propios artículos y aquellos donde figuran como coautores
-        if not has_role(self.request.user, ROLE_ADMIN, ROLE_COMMITTEE, 'Miembro del Comité Científico'):
-            queryset = queryset.filter(
-                Q(author=self.request.user) | Q(coauthors__email__iexact=self.request.user.email)
-            ).distinct()
+        active_role = resolve_request_active_role(self.request)
+
+        # Para acciones de gestión del comité protegidas por IsCommitteeMemberOrAdmin
+        if self.action in ['disable_article', 'assign_evaluators', 'assign_all_evaluators', 'suggest_evaluators']:
+            pass
+        elif active_role == ACTIVE_ROLE_ADMIN:
+            pass
+        elif active_role == ACTIVE_ROLE_COMMITTEE:
+            queryset = queryset.filter(reviews__evaluator=user).distinct()
+        else:
+            author_q = Q(author=user)
+            user_email = (user.email or '').strip()
+            if user_email:
+                author_q |= Q(coauthors__email__iexact=user_email)
+            queryset = queryset.filter(author_q).distinct()
+
         thematic_line = self.request.query_params.get('thematic_line')
         if thematic_line:
             queryset = queryset.filter(thematic_line=thematic_line)
@@ -83,7 +109,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         return coauthor_serializer.validated_data, None
 
     def create(self, request, *args, **kwargs):
-        if not has_role(request.user, ROLE_ADMIN) and not can_submit_or_edit_initial_version():
+        if resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN and not can_submit_or_edit_initial_version():
             return Response(
                 {'error': 'El plazo de postulación inicial ha finalizado.'},
                 status=status.HTTP_400_BAD_REQUEST
@@ -118,7 +144,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         self.check_object_permissions(request, instance)
 
-        if not has_role(request.user, ROLE_ADMIN) and not can_submit_or_edit_initial_version():
+        if resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN and not can_submit_or_edit_initial_version():
             return Response(
                 {'error': 'No puedes editar el artículo porque el plazo de postulación ha finalizado.'},
                 status=status.HTTP_400_BAD_REQUEST
@@ -225,7 +251,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='suggest-evaluators')
     def suggest_evaluators(self, request, pk=None):
         article = self.get_object()
-        data = suggest_evaluators_for_article(article, current_user=request.user)
+        data = suggest_evaluators_for_article(article, current_user=request.user, request=request)
         return Response(data, status=status.HTTP_200_OK)
 
     # Asignar evaluadores (manual/asistida o aleatoria) a un artículo
@@ -253,12 +279,26 @@ class ArticleViewSet(viewsets.ModelViewSet):
         article = self.get_object()
         is_active = request.data.get('is_active', False)
         reason = request.data.get('deactivation_reason', article.deactivation_reason)
-        article.is_active = is_active
-        article.deactivation_reason = reason if not is_active else None
-        article.save()
+        removed_from_agenda = False
+
+        with transaction.atomic():
+            article.is_active = is_active
+            article.deactivation_reason = reason if not is_active else None
+            article.save()
+
+            # Si el artículo se deshabilita y estaba programado en la agenda, eliminar su AgendaSlot
+            if not is_active:
+                deleted_count, _ = AgendaSlot.objects.filter(article=article).delete()
+                removed_from_agenda = deleted_count > 0
+
+        msg = 'Estado del artículo actualizado exitosamente.'
+        if removed_from_agenda:
+            msg = 'Artículo deshabilitado y retirado automáticamente de la agenda de la conferencia.'
+
         return Response({
-            'message': 'Estado del artículo actualizado exitosamente.',
-            'article': ArticleSerializer(article).data
+            'message': msg,
+            'removed_from_agenda': removed_from_agenda,
+            'article': ArticleSerializer(article, context={'request': request}).data
         })
     
 class ArticleReviewViewSet(viewsets.ModelViewSet):
@@ -272,13 +312,19 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
             .select_related('article', 'evaluator')
             .prefetch_related('article__versions', 'article__reviews__evaluator')
         )
+        active_role = resolve_request_active_role(self.request)
 
-        # El Administrador ve todas las evaluaciones
-        if has_role(user, ROLE_ADMIN):
-            return base_qs.all()
-        
-        # El evaluador solo ve las que tiene asignadas
-        return base_qs.filter(evaluator=user)
+        if active_role == ACTIVE_ROLE_ADMIN:
+            # Para acciones sobre un objeto o supervisión explícita (?all=true), el Admin ve todas
+            if self.action != 'list' or self.request.query_params.get('all', '').lower() in ['true', '1']:
+                return base_qs.all()
+            return base_qs.filter(evaluator=user)
+
+        if active_role == ACTIVE_ROLE_COMMITTEE:
+            return base_qs.filter(evaluator=user)
+
+        # En rol Autor no se retornan revisiones de jurado
+        return base_qs.none()
     
     # Evaluación inicial (Aprobado / Rechazado con comentarios)
     @action(detail=True, methods=['post', 'patch'], url_path='submit-evaluation')
@@ -286,7 +332,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def submit_evaluation(self, request, pk=None):
         review = self.get_object()
 
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para calificar esta revisión.'}, status=status.HTTP_403_FORBIDDEN)
         if review.is_approved is not None:
             return Response({'error': 'Ya enviaste tu evaluación inicial. El voto es definitivo.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -332,7 +378,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def endorse_presentation(self, request, pk=None):
         review = self.get_object()
         
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para emitir este aval.'}, status=status.HTTP_403_FORBIDDEN)
 
         has_corrected_version = review.article.versions.filter(version_type=VersionType.CORREGIDA).exists()
@@ -372,7 +418,7 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
     def endorse_publication(self, request, pk=None):
         review = self.get_object()
         
-        if review.evaluator != request.user and not has_role(request.user, ROLE_ADMIN):
+        if review.evaluator != request.user and resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN:
             return Response({'error': 'No tienes permiso para emitir este aval.'}, status=status.HTTP_403_FORBIDDEN)
 
         if review.article.status == ArticleStatus.CON_AVAL_PUBLICACION:
@@ -445,3 +491,298 @@ class ConferenceDeadlineViewSet(viewsets.ModelViewSet):
             filename='plantilla_copyright.pdf',
             content_type='application/pdf',
         )
+
+
+class ConferenceScheduleConfigViewSet(viewsets.ModelViewSet):
+    """Configuración de fechas, horarios, almuerzo, duración de ponencias y estado de la agenda."""
+    queryset = ConferenceScheduleConfig.objects.all()
+    serializer_class = ConferenceScheduleConfigSerializer
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [permissions.IsAuthenticated(), IsCommitteeMemberOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def list(self, request, *args, **kwargs):
+        config = get_or_create_schedule_config()
+        return Response(self.get_serializer(config).data)
+
+    def create(self, request, *args, **kwargs):
+        existing = ConferenceScheduleConfig.objects.first()
+        if existing:
+            serializer = self.get_serializer(existing, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        return super().create(request, *args, **kwargs)
+
+
+class RoomViewSet(viewsets.ModelViewSet):
+    """Gestión de salas para sesiones en paralelo."""
+    queryset = Room.objects.all().order_by('name')
+    serializer_class = RoomSerializer
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [permissions.IsAuthenticated(), IsCommitteeMemberOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = Room.objects.all().order_by('name')
+        is_active = self.request.query_params.get('is_active')
+        if is_active in ('true', '1', 'True'):
+            qs = qs.filter(is_active=True)
+        elif is_active in ('false', '0', 'False'):
+            qs = qs.filter(is_active=False)
+        return qs
+
+
+class AgendaSessionViewSet(viewsets.ModelViewSet):
+    """Gestión de sesiones temáticas de la agenda."""
+    serializer_class = AgendaSessionSerializer
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [permissions.IsAuthenticated(), IsCommitteeMemberOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = (
+            AgendaSession.objects
+            .select_related('room')
+            .prefetch_related('slots__article__author', 'slots__article__coauthors')
+            .all()
+            .order_by('date', 'start_time', 'room__name')
+        )
+        # Si el rol activo no es Admin ni Comité y la agenda está en BORRADOR, no devuelve sesiones
+        if resolve_request_active_role(self.request) not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
+            config = get_or_create_schedule_config()
+            if config.agenda_status != AgendaStatus.PUBLICADA:
+                return qs.none()
+
+        date_param = self.request.query_params.get('date')
+        if date_param:
+            qs = qs.filter(date=date_param)
+        room_param = self.request.query_params.get('room')
+        if room_param:
+            qs = qs.filter(room_id=room_param)
+        thematic_param = self.request.query_params.get('thematic_line')
+        if thematic_param:
+            qs = qs.filter(thematic_line=thematic_param)
+        return qs
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        session = serializer.save()
+
+        # Si la agenda ya está PUBLICADA y cambia la sala o fecha de la sesión, notificar a los autores de sus slots
+        config = ConferenceScheduleConfig.objects.first()
+        notified_count = 0
+        if config and config.agenda_status == AgendaStatus.PUBLICADA:
+            for slot in session.slots.select_related('article__author', 'session__room').prefetch_related('article__coauthors').all():
+                notified_count += notify_slot_authors(slot, is_update=True)
+
+        data = self.get_serializer(session).data
+        data['notifications_sent'] = notified_count
+        return Response(data)
+
+
+class AgendaSlotViewSet(viewsets.ModelViewSet):
+    """Asignación, edición y eliminación de ponencias en sesiones de la agenda."""
+    serializer_class = AgendaSlotSerializer
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [permissions.IsAuthenticated(), IsCommitteeMemberOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = (
+            AgendaSlot.objects
+            .select_related('session__room', 'article__author')
+            .prefetch_related('article__coauthors')
+            .all()
+            .order_by('session__date', 'start_time', 'order')
+        )
+        if resolve_request_active_role(self.request) not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
+            config = get_or_create_schedule_config()
+            if config.agenda_status != AgendaStatus.PUBLICADA:
+                return qs.none()
+
+        session_param = self.request.query_params.get('session')
+        if session_param:
+            qs = qs.filter(session_id=session_param)
+        date_param = self.request.query_params.get('date')
+        if date_param:
+            qs = qs.filter(session__date=date_param)
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        slot = serializer.save()
+
+        config = ConferenceScheduleConfig.objects.first()
+        notified_count = 0
+        if config and config.agenda_status == AgendaStatus.PUBLICADA:
+            notified_count = notify_slot_authors(slot, is_update=True)
+
+        data = self.get_serializer(slot).data
+        data['notifications_sent'] = notified_count
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        slot = serializer.save()
+
+        config = ConferenceScheduleConfig.objects.first()
+        notified_count = 0
+        if config and config.agenda_status == AgendaStatus.PUBLICADA:
+            notified_count = notify_slot_authors(slot, is_update=True)
+
+        data = self.get_serializer(slot).data
+        data['notifications_sent'] = notified_count
+        return Response(data, status=status.HTTP_200_OK)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        config = ConferenceScheduleConfig.objects.first()
+        is_published = bool(config and config.agenda_status == AgendaStatus.PUBLICADA)
+        article_title = instance.article.title
+        thematic_line = instance.article.thematic_line
+        recipients = _collect_article_recipients(instance.article) if is_published else []
+        old_details = (
+            f"{instance.session.room.name} el {instance.session.date.strftime('%d/%m/%Y')} "
+            f"({instance.start_time.strftime('%H:%M')} - {instance.end_time.strftime('%H:%M')})"
+        )
+        instance.delete()
+        if is_published and recipients:
+            notify_removed_slot_authors(article_title, thematic_line, recipients, old_details)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AgendaManagementViewSet(viewsets.ViewSet):
+    """
+    Endpoints de alto nivel del Módulo de Agenda:
+    - GET  /api/v1/agenda/overview/          -> Estado consolidado (config, rooms, sessions, eligible_articles)
+    - GET  /api/v1/agenda/eligible-articles/ -> Artículos elegibles pendientes de programar
+    - POST /api/v1/agenda/auto-generate/     -> Propuesta automática en estado BORRADOR
+    - POST /api/v1/agenda/publish/           -> Publicar agenda oficial y notificar autores
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ['auto_generate', 'publish', 'eligible_articles']:
+            return [permissions.IsAuthenticated(), IsCommitteeMemberOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    @action(detail=False, methods=['get'], url_path='overview')
+    def overview(self, request):
+        config = get_or_create_schedule_config()
+        is_committee_or_admin = resolve_request_active_role(request) in (
+            ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE
+        )
+        rooms = Room.objects.all().order_by('name')
+
+        if not is_committee_or_admin and config.agenda_status != AgendaStatus.PUBLICADA:
+            return Response({
+                'config': ConferenceScheduleConfigSerializer(config).data,
+                'rooms': RoomSerializer(rooms.filter(is_active=True), many=True).data,
+                'sessions': [],
+                'eligible_articles': [],
+                'total_eligible_count': 0,
+            })
+
+        sessions = (
+            AgendaSession.objects
+            .select_related('room')
+            .prefetch_related('slots__article__author', 'slots__article__coauthors')
+            .all()
+            .order_by('date', 'start_time', 'room__name')
+        )
+
+        eligible_data = []
+        total_eligible_count = 0
+        if is_committee_or_admin:
+            base_eligible_qs = Article.objects.filter(
+                is_active=True,
+                status__in=ELIGIBLE_AGENDA_STATUSES,
+            )
+            total_eligible_count = base_eligible_qs.count()
+            eligible_qs = (
+                base_eligible_qs
+                .select_related('author')
+                .prefetch_related('coauthors', 'versions', 'reviews__evaluator')
+                .filter(agenda_slot__isnull=True)
+                .order_by('thematic_line', '-created_at')
+            )
+            eligible_data = ArticleSerializer(
+                eligible_qs, many=True, context={'request': request}
+            ).data
+
+        return Response({
+            'config': ConferenceScheduleConfigSerializer(config).data,
+            'rooms': RoomSerializer(rooms, many=True).data,
+            'sessions': AgendaSessionSerializer(sessions, many=True, context={'request': request}).data,
+            'eligible_articles': eligible_data,
+            'total_eligible_count': total_eligible_count,
+        })
+
+    @action(detail=False, methods=['get'], url_path='eligible-articles')
+    def eligible_articles(self, request):
+        qs = (
+            Article.objects
+            .select_related('author')
+            .prefetch_related('coauthors', 'versions', 'reviews__evaluator')
+            .filter(
+                is_active=True,
+                status__in=ELIGIBLE_AGENDA_STATUSES,
+                agenda_slot__isnull=True,
+            )
+            .order_by('thematic_line', '-created_at')
+        )
+        return Response(ArticleSerializer(qs, many=True, context={'request': request}).data)
+
+    @action(detail=False, methods=['post'], url_path='auto-generate')
+    def auto_generate(self, request):
+        success, message, details = auto_generate_agenda()
+        if not success:
+            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            'message': message,
+            'details': details,
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='publish')
+    def publish(self, request):
+        success, message, details = publish_conference_agenda()
+        if not success:
+            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            'message': message,
+            'details': details,
+        }, status=status.HTTP_200_OK)
+
+
+class DashboardSummaryView(APIView):
+    """
+    GET /api/v1/dashboard/summary/
+    Retorna indicadores (KPIs), datos de gráficos y fechas límite filtrados
+    en el servidor según el rol activo del usuario autenticado.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        requested_role = (
+            request.query_params.get('role')
+            or request.query_params.get('active_role')
+            or request.headers.get('X-Active-Role')
+        )
+        summary = build_dashboard_summary(request.user, requested_role=requested_role)
+        return Response(summary, status=status.HTTP_200_OK)

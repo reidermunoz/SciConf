@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { Eye, Users, Pencil, Ban } from 'lucide-react';
 import { getArticles, getDeadlines, THEMATIC_LINES } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import ArticleModal from '../../components/articles/ArticleModal';
@@ -8,6 +9,9 @@ import DisableArticleModal from '../../components/articles/DisableArticleModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
+import Tooltip from '../../components/ui/Tooltip';
+import { TableSkeleton } from '../../components/ui/Skeletons';
+import UserAvatar from '../../components/ui/UserAvatar';
 
 const ARTICLE_STATUS_OPTIONS = [
     { value: 'POSTULADO', label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -30,12 +34,14 @@ const getStatusBadge = (status) => {
 
 export default function Articles() {
 
-    const { user: currentUser, isAdmin, isCommittee, isAuthor, canCreateArticle } = useAuth();
+    const { user: currentUser, activeRole, isAdmin, isCommittee, isAuthor, canCreateArticle } = useAuth();
 
     // Estados de datos
     const [articles, setArticles] = useState([]);
     const [deadlines, setDeadlines] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [loadedRole, setLoadedRole] = useState(null);
+    const requestIdRef = useRef(0);
 
     // Estados de filtros (al menos 2 filtros: línea temática y estado de habilitación + búsqueda)
     const [search, setSearch] = useState('');
@@ -70,36 +76,44 @@ export default function Articles() {
         return () => clearTimeout(timer);
     }, [search]);
 
-    // Cargar artículos aplicando filtros en backend
+    // Cargar artículos aplicando filtros en backend según el rol activo
     const fetchArticles = useCallback(async (isManual = false) => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
+        setArticles([]);
         try {
-            const params = {};
+            const params = { active_role: activeRole };
             if (thematicFilter) params.thematic_line = thematicFilter;
             if (statusFilter !== '') params.status = statusFilter;
             if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
             const res = await getArticles(params);
+            if (requestIdRef.current !== requestId) return;
             const activeArticles = res.data.filter((a) => a.is_active !== false);
-            const visibleArticles = (isAdmin || isCommittee)
-                ? activeArticles
-                : activeArticles.filter((a) => a.author === currentUser?.id);
-            setArticles(visibleArticles);
+            setArticles(activeArticles);
+            setLoadedRole(activeRole);
             if (isManual) {
                 toast.success('Lista de artículos actualizada');
             }
         } catch {
-            toast.error('Error al cargar la lista de artículos.');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                toast.error('Error al cargar la lista de artículos.');
+            }
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                setLoading(false);
+            }
         }
-    }, [thematicFilter, statusFilter, debouncedSearch, isAdmin, isCommittee, currentUser?.id]);
+    }, [thematicFilter, statusFilter, debouncedSearch, activeRole]);
 
     useEffect(() => {
+        setLoading(true);
+        setArticles([]);
         fetchArticles();
         getDeadlines()
             .then((res) => setDeadlines(res.data))
             .catch(() => {});
-    }, [fetchArticles]);
+    }, [activeRole, fetchArticles]);
 
     // Limpiar todos los filtros
     const handleResetFilters = () => {
@@ -163,6 +177,16 @@ export default function Articles() {
         setUploadFixedType(fixedType);
         setIsUploadOpen(true);
     };
+    const showLoading = loading || loadedRole !== activeRole;
+    const hasFilters = Boolean(search || thematicFilter || statusFilter !== '');
+    const emptyArticlesMessage = hasFilters
+        ? 'No se encontraron artículos con los criterios seleccionados.'
+        : isCommittee
+        ? 'No tienes artículos asignados para evaluar.'
+        : isAuthor
+        ? 'No tienes artículos postulados ni como coautor.'
+        : 'No hay artículos postulados en la conferencia.';
+
     return (
         <div className="flex flex-col gap-6">
 
@@ -175,38 +199,48 @@ export default function Articles() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={() => fetchArticles(true)}
-                        disabled={loading}
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                        title="Actualizar artículos desde la base de datos"
+                    <Tooltip
+                        text="Actualizar artículos desde la base de datos"
+                        position="bottom"
+                        align={canCreateArticle ? 'center' : 'right'}
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
-                        <span>Actualizar</span>
-                    </button>
-                    {canCreateArticle && (
                         <button
-                            onClick={handleOpenCreate}
-                            disabled={!isSubmissionOpen}
-                            title={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
-                            className="rounded-lg bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+                            type="button"
+                            onClick={() => fetchArticles(true)}
+                            disabled={showLoading}
+                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
                         >
-                            + Proponer artículo
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                            >
+                                <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                                />
+                            </svg>
+                            <span>Actualizar</span>
                         </button>
+                    </Tooltip>
+                    {canCreateArticle && (
+                        <Tooltip
+                            text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
+                            position="bottom"
+                            align="right"
+                        >
+                            <button
+                                onClick={handleOpenCreate}
+                                disabled={!isSubmissionOpen}
+                                className="rounded-lg bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                + Proponer artículo
+                            </button>
+                        </Tooltip>
                     )}
                 </div>
             </div>
@@ -276,10 +310,10 @@ export default function Articles() {
             </div>
 
             {/* Tabla de Artículos */}
-            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-gray-600">
-                        <thead className="border-b bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+                <div className="overflow-x-auto overflow-y-visible rounded-2xl">
+                    <table className="w-full text-left text-sm text-slate-600">
+                        <thead className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600">
                             <tr>
                                 <th className="px-6 py-3.5">Título</th>
                                 <th className="px-6 py-3.5">Línea Temática</th>
@@ -288,28 +322,35 @@ export default function Articles() {
                                 <th className="px-6 py-3.5 text-right">Acciones</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-200">
-                            {loading ? (
-                                <tr>
-                                    <td colSpan="5" className="py-10 text-center text-gray-500">
-                                        Cargando artículos...
-                                    </td>
-                                </tr>
+                        <tbody className="divide-y divide-slate-200/80 transition-opacity duration-200">
+                            {showLoading ? (
+                                <TableSkeleton rows={5} variant="articles" />
                             ) : articles.length === 0 ? (
                                 <tr>
-                                    <td colSpan="5" className="py-10 text-center text-gray-500">
-                                        No se encontraron artículos con los criterios seleccionados.
+                                    <td colSpan="5" className="py-10 text-center text-slate-500">
+                                        {emptyArticlesMessage}
                                     </td>
                                 </tr>
                             ) : (
                                 articles.map((article) => (
-                                    <tr key={article.id} className="hover:bg-gray-50/75 transition">
+                                    <tr key={article.id} className="hover:bg-slate-50/80 transition">
                                         
                                         {/* Título */}
                                         <td className="px-6 py-4">
-                                            <p className="font-semibold text-gray-900 line-clamp-1">
-                                                {article.title}
-                                            </p>
+                                            <Tooltip
+                                                text={article.title}
+                                                align="left"
+                                                position="bottom"
+                                                className="relative block w-fit max-w-full"
+                                                tooltipClassName="w-max max-w-sm whitespace-normal break-words leading-snug"
+                                            >
+                                                <p
+                                                    onClick={() => handleOpenDetail(article)}
+                                                    className="font-semibold text-gray-900 line-clamp-1 cursor-pointer"
+                                                >
+                                                    {article.title}
+                                                </p>
+                                            </Tooltip>
                                             <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
                                                 {article.abstract}
                                             </p>
@@ -324,8 +365,22 @@ export default function Articles() {
                                         
                                         {/* Autor */}
                                         <td className="px-6 py-4 whitespace-nowrap">
-                                            <p className="font-medium text-gray-800">{article.author_name}</p>
-                                            <p className="text-xs text-gray-400">{article.author_email}</p>
+                                            <div className="flex items-center gap-2.5">
+                                                <UserAvatar
+                                                    src={
+                                                        article.author === currentUser?.id
+                                                            ? currentUser?.avatar || article.author_avatar
+                                                            : article.author_avatar
+                                                    }
+                                                    name={article.author_name}
+                                                    size="sm"
+                                                    variant="brand"
+                                                />
+                                                <div>
+                                                    <p className="font-medium text-gray-800">{article.author_name}</p>
+                                                    <p className="text-xs text-gray-400">{article.author_email}</p>
+                                                </div>
+                                            </div>
                                         </td>
                                         
                                         {/* Estado real del ciclo de revisión */}
@@ -356,91 +411,110 @@ export default function Articles() {
                                                     article.status === 'CON_AVAL_PRESENTACION' &&
                                                     isFinalOpen;
                                                 return (
-                                                    <div className="flex items-center justify-end gap-2">
+                                                    <div className="inline-flex items-center justify-end gap-2">
                                                         {/* Ver Detalle (todos los roles) */}
-                                                        <button
-                                                            onClick={() => handleOpenDetail(article)}
-                                                            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
-                                                            title="Ver información detallada"
-                                                        >
-                                                            👁️ Ver
-                                                        </button>
+                                                        <Tooltip text="Ver información detallada" position="top" align="right">
+                                                            <button
+                                                                onClick={() => handleOpenDetail(article)}
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100/80 text-slate-700 border border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900 transition-colors cursor-pointer"
+                                                            >
+                                                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                <span>Ver</span>
+                                                            </button>
+                                                        </Tooltip>
 
                                                         {/* Autor: Editar (oculto cuando vence la fecha límite de postulaciones) */}
                                                         {canUserEdit(article) && (
-                                                            <button
-                                                                onClick={() => handleOpenEdit(article)}
-                                                                className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition"
-                                                                title="Modificar artículo"
-                                                            >
-                                                                ✏️ Editar
-                                                            </button>
+                                                            <Tooltip text="Modificar artículo" position="top" align="right">
+                                                                <button
+                                                                    onClick={() => handleOpenEdit(article)}
+                                                                    aria-label="Modificar artículo"
+                                                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors bg-blue-50/80 text-blue-600 border-blue-200/70 hover:bg-blue-100 hover:border-blue-300 cursor-pointer"
+                                                                >
+                                                                    <Pencil className="w-4 h-4" aria-hidden="true" />
+                                                                </button>
+                                                            </Tooltip>
                                                         )}
 
                                                         {/* Autor: Subir versión (ACEPTADO -> Corregida, CON_AVAL_PRESENTACION -> Final + Copyright) */}
                                                         {isAuthor && article.author === currentUser?.id && (
                                                             article.status === 'CON_AVAL_PRESENTACION' ? (
-                                                                <button
-                                                                    onClick={() => handleOpenUpload(article, 'FINAL')}
-                                                                    disabled={!canUploadFinal}
-                                                                    className="rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-                                                                    title={
+                                                                <Tooltip
+                                                                    text={
                                                                         !isFinalOpen
                                                                             ? 'El plazo de entrega final ha finalizado'
                                                                             : 'Subir versión final y copyright (PDF)'
                                                                     }
+                                                                    position="top"
+                                                                    align="right"
                                                                 >
-                                                                    📤 Subir Versión Final y Copyright
-                                                                </button>
+                                                                    <button
+                                                                        onClick={() => handleOpenUpload(article, 'FINAL')}
+                                                                        disabled={!canUploadFinal}
+                                                                        className="rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                    >
+                                                                        📤 Subir Versión Final y Copyright
+                                                                    </button>
+                                                                </Tooltip>
                                                             ) : (
-                                                                <button
-                                                                    onClick={() => handleOpenUpload(article, 'CORREGIDA')}
-                                                                    disabled={!canUploadCorrection}
-                                                                    className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-                                                                    title={
+                                                                <Tooltip
+                                                                    text={
                                                                         article.status !== 'ACEPTADO'
                                                                             ? 'Disponible cuando el artículo sea ACEPTADO'
                                                                             : !isCorrectionOpen
                                                                             ? 'El plazo de entrega de correcciones ha finalizado'
                                                                             : 'Subir versión corregida (PDF)'
                                                                     }
+                                                                    position="top"
+                                                                    align="right"
                                                                 >
-                                                                    📤 Subir versión
-                                                                </button>
+                                                                    <button
+                                                                        onClick={() => handleOpenUpload(article, 'CORREGIDA')}
+                                                                        disabled={!canUploadCorrection}
+                                                                        className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                    >
+                                                                        📤 Subir versión
+                                                                    </button>
+                                                                </Tooltip>
                                                             )
                                                         )}
 
                                                         {/* Comité: Evaluar (solo si está asignado como jurado) */}
                                                         {isCommittee && assignedReview && (
-                                                            <button
-                                                                onClick={() => handleOpenReview(assignedReview)}
-                                                                className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
-                                                                title="Evaluar artículo y emitir avales"
-                                                            >
-                                                                📝 Evaluar
-                                                            </button>
+                                                            <Tooltip text="Evaluar artículo y emitir avales" position="top" align="right">
+                                                                <button
+                                                                    onClick={() => handleOpenReview(assignedReview)}
+                                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
+                                                                >
+                                                                    📝 Evaluar
+                                                                </button>
+                                                            </Tooltip>
                                                         )}
 
                                                         {/* Comité y Admin: Asignar jurados con conteo */}
                                                         {(isCommittee || isAdmin) && (
-                                                            <button
-                                                                onClick={() => handleOpenAssign(article)}
-                                                                className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 transition text-xs font-medium"
-                                                                title="Asignar jurados (manual o sugerido por temática)"
-                                                            >
-                                                                👥 Jurados ({reviewersCount}/3)
-                                                            </button>
+                                                            <Tooltip text="Asignar jurados (manual o sugerido por temática)" position="top" align="right">
+                                                                <button
+                                                                    onClick={() => handleOpenAssign(article)}
+                                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50/80 text-indigo-600 border border-indigo-200/70 hover:bg-indigo-100 hover:border-indigo-300 transition-colors cursor-pointer"
+                                                                >
+                                                                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                    <span>Jurados ({reviewersCount}/3)</span>
+                                                                </button>
+                                                            </Tooltip>
                                                         )}
 
                                                         {/* Comité: Deshabilitar (exclusivo del Comité Científico) */}
                                                         {isCommittee && (
-                                                            <button
-                                                                onClick={() => handleOpenDisable(article)}
-                                                                className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 transition text-xs font-medium"
-                                                                title="Deshabilitar artículo de la conferencia"
-                                                            >
-                                                                🚫 Deshabilitar
-                                                            </button>
+                                                            <Tooltip text="Deshabilitar artículo de la conferencia" position="top" align="right">
+                                                                <button
+                                                                    onClick={() => handleOpenDisable(article)}
+                                                                    aria-label="Deshabilitar artículo de la conferencia"
+                                                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors bg-red-50/80 text-red-600 border-red-200/70 hover:bg-red-100 hover:border-red-300 cursor-pointer"
+                                                                >
+                                                                    <Ban className="w-4 h-4" aria-hidden="true" />
+                                                                </button>
+                                                            </Tooltip>
                                                         )}
                                                     </div>
                                                 );
