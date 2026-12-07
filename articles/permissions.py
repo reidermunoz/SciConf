@@ -52,3 +52,14 @@ class IsCommitteeMemberOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
         return resolve_request_active_role(request) in (ACTIVE_ROLE_COMMITTEE, ACTIVE_ROLE_ADMIN)
+
+
+class IsSystemAdmin(permissions.BasePermission):
+    """
+    Permiso exclusivo para el Administrador del Sistema
+    actuando bajo su rol activo correspondiente.
+    """
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        return resolve_request_active_role(request) == ACTIVE_ROLE_ADMIN

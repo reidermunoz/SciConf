@@ -1053,8 +1053,14 @@ class ReviewRemindersTests(APITestCase):
         from django.utils import timezone
         from .models import ConferenceDeadline
 
+        self.role_admin, _ = Role.objects.get_or_create(name='Administrador del Sistema')
         self.role_author, _ = Role.objects.get_or_create(name='Autor')
         self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+
+        self.admin = User.objects.create_user(
+            username='admin_hu31', email='admin_hu31@test.com', password='Password123!'
+        )
+        self.admin.roles.add(self.role_admin)
 
         self.author = User.objects.create_user(
             username='autor_hu31', email='autor_hu31@test.com', password='Password123!'
@@ -1110,17 +1116,40 @@ class ReviewRemindersTests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
 
     def test_preview_lists_only_evaluators_with_pending_reviews(self):
-        self._login(self.committee)
+        self._login(self.admin)
         response = self.client.get('/api/v1/reviews/pending-reminders/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['can_send'])
+        self.assertIsNotNone(response.data['reviews_deadline'])
         emails = {e['email'] for e in response.data['evaluators']}
         self.assertEqual(emails, {'jurado_a@test.com', 'jurado_b@test.com'})
         self.assertEqual(response.data['total_pending_reviews'], 3)
 
+    def test_selective_evaluator_ids_sends_only_to_selected(self):
+        from django.core import mail
+        self._login(self.admin)
+
+        # Enviar vacío [] debe fallar con 400
+        empty_res = self.client.post(
+            '/api/v1/reviews/send-reminders/',
+            {'evaluator_ids': []},
+            format='json',
+        )
+        self.assertEqual(empty_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Enviar solo al jurado_a -> jurado_b no debe recibir correo
+        res = self.client.post(
+            '/api/v1/reviews/send-reminders/',
+            {'evaluator_ids': [self.pending_a.id]},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['sent'], 1)
+        self.assertEqual([m.to[0] for m in mail.outbox], ['jurado_a@test.com'])
+
     def test_sends_one_email_per_pending_evaluator_and_not_to_who_already_delivered(self):
         from django.core import mail
-        self._login(self.committee)
+        self._login(self.admin)
         response = self.client.post('/api/v1/reviews/send-reminders/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['sent'], 2)
@@ -1142,7 +1171,7 @@ class ReviewRemindersTests(APITestCase):
         from django.core import mail
         self.article_1.is_active = False
         self.article_1.save()
-        self._login(self.committee)
+        self._login(self.admin)
         response = self.client.post('/api/v1/reviews/send-reminders/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         # Solo queda pendiente el Artículo Dos del jurado A
@@ -1155,7 +1184,7 @@ class ReviewRemindersTests(APITestCase):
         from django.utils import timezone
         self.deadline.reviews_deadline = timezone.now() - timedelta(hours=1)
         self.deadline.save()
-        self._login(self.committee)
+        self._login(self.admin)
         response = self.client.post('/api/v1/reviews/send-reminders/')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(len(mail.outbox), 0)
@@ -1166,18 +1195,368 @@ class ReviewRemindersTests(APITestCase):
         ArticleReview.objects.filter(is_approved__isnull=True).update(
             is_approved=False, comments='Listo', reviewed_at=timezone.now()
         )
-        self._login(self.committee)
+        self._login(self.admin)
         response = self.client.post('/api/v1/reviews/send-reminders/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['sent'], 0)
         self.assertEqual(len(mail.outbox), 0)
 
-    def test_author_cannot_send_reminders(self):
+    def test_only_admin_can_send_reminders(self):
         from django.core import mail
+
+        # Autor bloqueado (403)
         self._login(self.author)
-        response = self.client.post('/api/v1/reviews/send-reminders/')
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        response = self.client.get('/api/v1/reviews/pending-reminders/')
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post('/api/v1/reviews/send-reminders/').status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get('/api/v1/reviews/pending-reminders/').status_code, status.HTTP_403_FORBIDDEN)
+
+        # Miembro Comité Científico bloqueado (403)
+        self._login(self.committee)
+        self.assertEqual(self.client.post('/api/v1/reviews/send-reminders/').status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get('/api/v1/reviews/pending-reminders/').status_code, status.HTTP_403_FORBIDDEN)
+
+        # Multi-rol (Admin + Comité): bloqueado si su rol activo es COMMITTEE, permitido si es ADMIN
+        self.admin.roles.add(self.role_committee)
+        self._login(self.admin)
+        self.assertEqual(
+            self.client.get('/api/v1/reviews/pending-reminders/', HTTP_X_ACTIVE_ROLE='COMMITTEE').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post('/api/v1/reviews/send-reminders/', HTTP_X_ACTIVE_ROLE='COMMITTEE').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get('/api/v1/reviews/pending-reminders/', HTTP_X_ACTIVE_ROLE='ADMIN').status_code,
+            status.HTTP_200_OK,
+        )
         self.assertEqual(len(mail.outbox), 0)
+
+
+class NotificationSystemTests(APITestCase):
+    """Pruebas del sistema de notificaciones internas (In-App) filtrado por rol activo."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import ConferenceDeadline
+
+        self.role_admin, _ = Role.objects.get_or_create(name='Administrador del Sistema')
+        self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+        self.role_author, _ = Role.objects.get_or_create(name='Autor')
+
+        self.admin = User.objects.create_user(
+            username='notif_admin', email='notif_admin@test.com', password='Password123!'
+        )
+        self.admin.roles.add(self.role_admin)
+
+        self.author = User.objects.create_user(
+            username='notif_author', email='notif_author@test.com', password='Password123!'
+        )
+        self.author.roles.add(self.role_author)
+
+        self.coauthor_user = User.objects.create_user(
+            username='notif_coauthor', email='notif_coauthor@test.com', password='Password123!'
+        )
+        self.coauthor_user.roles.add(self.role_author)
+
+        # Usuario multi-rol: Comité + Autor
+        self.evaluators = []
+        for i in range(3):
+            ev = User.objects.create_user(
+                username=f'notif_eval_{i}',
+                email=f'notif_eval_{i}@test.com',
+                password='Password123!',
+            )
+            ev.roles.add(self.role_committee)
+            if i == 0:
+                ev.roles.add(self.role_author)
+            self.evaluators.append(ev)
+
+        now = timezone.now()
+        self.deadline = ConferenceDeadline.objects.create(
+            submissions_deadline=now + timedelta(days=5),
+            reviews_deadline=now + timedelta(days=10),
+            corrections_deadline=now + timedelta(days=15),
+            final_deadline=now + timedelta(days=20),
+        )
+
+    def _auth(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def test_full_notification_lifecycle_and_role_filtering(self):
+        import json
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import Notification
+
+        # 1. Autor postula un artículo -> Admin recibe ARTICLE_SUBMITTED
+        self._auth(self.author)
+        pdf = SimpleUploadedFile('inicial.pdf', b'%PDF-1.4 init', content_type='application/pdf')
+        create_res = self.client.post('/api/v1/articles/', {
+            'title': 'Artículo Notificaciones',
+            'abstract': 'Resumen de prueba',
+            'thematic_line': 'Sistemas Inteligentes',
+            'initial_pdf': pdf,
+            'coauthors': json.dumps([{
+                'first_name': 'Co',
+                'last_name': 'Autor',
+                'email': self.coauthor_user.email,
+                'university': 'Uni Test',
+            }]),
+        }, format='multipart')
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        article_id = create_res.data['id']
+
+        self._auth(self.admin)
+        admin_notifs = self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='ADMIN')
+        self.assertEqual(admin_notifs.status_code, status.HTTP_200_OK)
+        self.assertEqual(admin_notifs.data['unread_count'], 1)
+        self.assertEqual(admin_notifs.data['results'][0]['type'], 'ARTICLE_SUBMITTED')
+
+        # 2. Admin asigna 3 jurados -> cada jurado recibe REVIEW_ASSIGNED en COMMITTEE
+        eval_ids = [ev.id for ev in self.evaluators]
+        assign_res = self.client.post(
+            f'/api/v1/articles/{article_id}/assign-evaluators/',
+            {'evaluator_ids': eval_ids},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='ADMIN',
+        )
+        self.assertEqual(assign_res.status_code, status.HTTP_200_OK)
+
+        # Evaluador 0 es multi-rol (COMMITTEE + AUTHOR): debe ver la notificación en COMMITTEE y NO en AUTHOR
+        self._auth(self.evaluators[0])
+        ev_comm = self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(ev_comm.status_code, status.HTTP_200_OK)
+        self.assertEqual(ev_comm.data['unread_count'], 1)
+        self.assertEqual(ev_comm.data['results'][0]['type'], 'REVIEW_ASSIGNED')
+
+        ev_auth = self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(ev_auth.status_code, status.HTTP_200_OK)
+        self.assertEqual(ev_auth.data['unread_count'], 0)
+        self.assertEqual(ev_auth.data['results'], [])
+
+        # 3. Admin envía recordatorio al evaluador 1 -> recibe REVIEW_REMINDER
+        self._auth(self.admin)
+        rem_res = self.client.post(
+            '/api/v1/reviews/send-reminders/',
+            {'evaluator_ids': [self.evaluators[1].id]},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='ADMIN',
+        )
+        self.assertEqual(rem_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.evaluators[1],
+                target_role='COMMITTEE',
+                type='REVIEW_REMINDER',
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.evaluators[2],
+                target_role='COMMITTEE',
+                type='REVIEW_REMINDER',
+            ).count(),
+            0,
+        )
+
+        # 4. Jurados califican el artículo
+        article = Article.objects.get(id=article_id)
+        reviews = {r.evaluator_id: r for r in article.reviews.all()}
+
+        # Primer voto (aprobado) -> autor y coautor reciben ARTICLE_GRADED
+        self._auth(self.evaluators[0])
+        r0 = self.client.post(f'/api/v1/reviews/{reviews[self.evaluators[0].id].id}/submit-evaluation/', {
+            'originality_score': 5,
+            'relevance_score': 5,
+            'technical_quality_score': 4,
+            'comments': 'Buen trabajo.',
+            'is_approved': True,
+        }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(r0.status_code, status.HTTP_200_OK)
+
+        # Segundo voto (aprobado) -> artículo pasa a ACEPTADO -> autor y coautor reciben CORRECTIONS_REQUIRED
+        self._auth(self.evaluators[1])
+        r1 = self.client.post(f'/api/v1/reviews/{reviews[self.evaluators[1].id].id}/submit-evaluation/', {
+            'originality_score': 5,
+            'relevance_score': 4,
+            'technical_quality_score': 5,
+            'comments': 'Aceptado con ajustes menores.',
+            'is_approved': True,
+        }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+
+        # Tercer voto -> todos los jurados completaron evaluación -> Admin recibe REVIEWS_COMPLETED
+        self._auth(self.evaluators[2])
+        r2 = self.client.post(f'/api/v1/reviews/{reviews[self.evaluators[2].id].id}/submit-evaluation/', {
+            'originality_score': 4,
+            'relevance_score': 4,
+            'technical_quality_score': 4,
+            'comments': 'De acuerdo.',
+            'is_approved': True,
+        }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(r2.status_code, status.HTTP_200_OK)
+
+        self._auth(self.admin)
+        admin_types = [
+            n['type']
+            for n in self.client.get('/api/notifications/', HTTP_X_ACTIVE_ROLE='ADMIN').data['results']
+        ]
+        self.assertIn('REVIEWS_COMPLETED', admin_types)
+
+        self._auth(self.coauthor_user)
+        coauthor_types = [
+            n['type']
+            for n in self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='AUTHOR').data['results']
+        ]
+        self.assertIn('ARTICLE_GRADED', coauthor_types)
+        self.assertIn('CORRECTIONS_REQUIRED', coauthor_types)
+
+        # 5. Autor sube versión corregida -> jurados reciben VERSION_UPDATED
+        self._auth(self.author)
+        corr_pdf = SimpleUploadedFile('corregido.pdf', b'%PDF-1.4 corr', content_type='application/pdf')
+        up_res = self.client.post(f'/api/v1/articles/{article_id}/upload-version/', {
+            'version_type': 'CORREGIDA',
+            'file': corr_pdf,
+        }, format='multipart', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(up_res.status_code, status.HTTP_201_CREATED)
+
+        for ev in self.evaluators:
+            self.assertTrue(
+                Notification.objects.filter(
+                    recipient=ev, target_role='COMMITTEE', type='VERSION_UPDATED'
+                ).exists()
+            )
+
+        # 6. Jurado 0 rechaza aval -> CORRECTIONS_REQUIRED; Jurados 1 y 2 aprueban -> ARTICLE_APPROVED
+        self._auth(self.evaluators[0])
+        self.assertEqual(
+            self.client.post(
+                f'/api/v1/reviews/{reviews[self.evaluators[0].id].id}/endorse-presentation/',
+                {'approved': False},
+                format='json',
+                HTTP_X_ACTIVE_ROLE='COMMITTEE',
+            ).status_code,
+            status.HTTP_200_OK,
+        )
+        self._auth(self.evaluators[1])
+        self.client.post(
+            f'/api/v1/reviews/{reviews[self.evaluators[1].id].id}/endorse-presentation/',
+            {'approved': True},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self._auth(self.evaluators[2])
+        self.client.post(
+            f'/api/v1/reviews/{reviews[self.evaluators[2].id].id}/endorse-presentation/',
+            {'approved': True},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+
+        self._auth(self.author)
+        author_list = self.client.get('/api/v1/notifications/?active_role=AUTHOR')
+        self.assertEqual(author_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(author_list.data['results'][0]['type'], 'ARTICLE_APPROVED')
+
+        # 7. Marcar una notificación individual como leída (y no permitir leer la de otro usuario)
+        first_id = author_list.data['results'][0]['id']
+        read_res = self.client.patch(f'/api/v1/notifications/{first_id}/read/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(read_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(read_res.data['is_read'])
+
+        self._auth(self.admin)
+        forbidden_read = self.client.patch(f'/api/v1/notifications/{first_id}/read/')
+        self.assertEqual(forbidden_read.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 8. Marcar todas como leídas solo afecta el rol activo
+        Notification.objects.create(
+            recipient=self.evaluators[0],
+            target_role='AUTHOR',
+            type='ARTICLE_GRADED',
+            title='Como autor',
+            message='Notificación en rol autor',
+        )
+        self._auth(self.evaluators[0])
+        mark_all = self.client.post('/api/v1/notifications/mark-all-read/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(mark_all.status_code, status.HTTP_200_OK)
+        self.assertEqual(mark_all.data['unread_count'], 0)
+
+        # Su notificación en AUTHOR sigue sin leer
+        ev_auth_after = self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(ev_auth_after.data['unread_count'], 1)
+        self.assertFalse(ev_auth_after.data['results'][0]['is_read'])
+
+    def test_notifications_limit_20_and_ordering(self):
+        from .models import Notification
+
+        for i in range(25):
+            Notification.objects.create(
+                recipient=self.author,
+                target_role='AUTHOR',
+                type='ARTICLE_GRADED',
+                title=f'Notif {i}',
+                message=f'Mensaje {i}',
+            )
+
+        self._auth(self.author)
+        res = self.client.get('/api/v1/notifications/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data['results']), 20)
+        self.assertEqual(res.data['unread_count'], 25)
+        self.assertEqual(res.data['results'][0]['title'], 'Notif 24')
+
+    def test_delete_single_and_clear_notifications_by_role(self):
+        from .models import Notification
+
+        n1 = Notification.objects.create(
+            recipient=self.evaluators[0],
+            target_role='COMMITTEE',
+            type='REVIEW_ASSIGNED',
+            title='Comité 1',
+            message='Mensaje comité 1',
+        )
+        n2 = Notification.objects.create(
+            recipient=self.evaluators[0],
+            target_role='COMMITTEE',
+            type='REVIEW_REMINDER',
+            title='Comité 2',
+            message='Mensaje comité 2',
+        )
+        n_author = Notification.objects.create(
+            recipient=self.evaluators[0],
+            target_role='AUTHOR',
+            type='ARTICLE_GRADED',
+            title='Autor 1',
+            message='Mensaje autor 1',
+        )
+
+        # Otro usuario no puede eliminar la notificación
+        self._auth(self.author)
+        self.assertEqual(
+            self.client.delete(f'/api/v1/notifications/{n1.id}/').status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Propietario elimina una notificación individual
+        self._auth(self.evaluators[0])
+        del_res = self.client.delete(
+            f'/api/v1/notifications/{n1.id}/',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(del_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(del_res.data['unread_count'], 1)
+        self.assertFalse(Notification.objects.filter(id=n1.id).exists())
+        self.assertTrue(Notification.objects.filter(id=n2.id).exists())
+
+        # Limpiar todas las de COMMITTEE no borra las de AUTHOR
+        clear_res = self.client.delete(
+            '/api/v1/notifications/clear/',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(clear_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(clear_res.data['unread_count'], 0)
+        self.assertFalse(Notification.objects.filter(id=n2.id).exists())
+        self.assertTrue(Notification.objects.filter(id=n_author.id).exists())
 

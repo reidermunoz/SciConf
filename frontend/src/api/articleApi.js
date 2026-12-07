@@ -96,8 +96,9 @@ export const getPendingReminders = async () => {
     return await api.get('/reviews/pending-reminders/');
 };
 
-export const sendReviewReminders = async () => {
-    return await api.post('/reviews/send-reminders/');
+export const sendReviewReminders = async (evaluatorIds = null) => {
+    const payload = Array.isArray(evaluatorIds) ? { evaluator_ids: evaluatorIds } : {};
+    return await api.post('/reviews/send-reminders/', payload);
 };
 
 // --- Fechas límite de la conferencia ---

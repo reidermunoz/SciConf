@@ -142,7 +142,7 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
         try {
             const res = await assignEvaluators(article.id, selectedIds);
             toast.success(res.data?.message || 'Jurados actualizados correctamente');
-            onAssigned();
+            onAssigned(res.data?.article);
             onClose();
         } catch (err) {
             toast.error(err.response?.data?.error || 'Error al actualizar los jurados.');

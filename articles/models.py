@@ -336,3 +336,64 @@ class AgendaSlot(models.Model):
 
     def __str__(self):
         return f"{self.article.title} ({self.start_time} - {self.end_time})"
+
+
+class NotificationTargetRole(models.TextChoices):
+    ADMIN = 'ADMIN', 'Administrador'
+    COMMITTEE = 'COMMITTEE', 'Comité Científico'
+    AUTHOR = 'AUTHOR', 'Autor'
+
+
+class NotificationType(models.TextChoices):
+    REVIEW_ASSIGNED = 'REVIEW_ASSIGNED', 'Nueva revisión asignada'
+    REVIEW_REMINDER = 'REVIEW_REMINDER', 'Recordatorio de revisión'
+    VERSION_UPDATED = 'VERSION_UPDATED', 'Versión actualizada'
+    ARTICLE_GRADED = 'ARTICLE_GRADED', 'Artículo calificado'
+    CORRECTIONS_REQUIRED = 'CORRECTIONS_REQUIRED', 'Requiere correcciones'
+    ARTICLE_APPROVED = 'ARTICLE_APPROVED', 'Aval otorgado'
+    ARTICLE_SUBMITTED = 'ARTICLE_SUBMITTED', 'Nuevo artículo postulado'
+    REVIEWS_COMPLETED = 'REVIEWS_COMPLETED', 'Evaluaciones completadas'
+
+
+class Notification(models.Model):
+    """Notificación interna (In-App) filtrada por usuario destinatario y rol activo."""
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+        verbose_name='Destinatario',
+    )
+    target_role = models.CharField(
+        max_length=20,
+        choices=NotificationTargetRole.choices,
+        verbose_name='Rol destino',
+    )
+    article = models.ForeignKey(
+        Article,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='notifications',
+        verbose_name='Artículo',
+    )
+    type = models.CharField(
+        max_length=30,
+        choices=NotificationType.choices,
+        verbose_name='Tipo',
+    )
+    title = models.CharField(max_length=160, verbose_name='Título')
+    message = models.TextField(verbose_name='Mensaje')
+    is_read = models.BooleanField(default=False, verbose_name='Leída')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de creación')
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['recipient', 'target_role', '-created_at']),
+            models.Index(fields=['recipient', 'target_role', 'is_read']),
+        ]
+        verbose_name = 'Notificación'
+        verbose_name_plural = 'Notificaciones'
+
+    def __str__(self):
+        return f"[{self.target_role}] {self.recipient.username}: {self.title}"

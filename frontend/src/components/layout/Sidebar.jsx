@@ -1,10 +1,23 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
+import { LogOut } from "lucide-react";
 import { HomeIcon, UsersIcon, DocumentIcon, LayersIcon, CalendarIcon, CloseIcon } from "./icons";
 import SciConfBrand from "./SciConfBrand";
 import useAuth from "../../hooks/useAuth";
+import ConfirmActionModal from "../common/ConfirmActionModal";
 
 export default function Sidebar({ open, onClose }) {
-    const { canManageUsers } = useAuth();
+    const { canManageUsers, logout } = useAuth();
+    const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+
+    const handleLogout = () => {
+        setLogoutModalOpen(true);
+    };
+
+    const confirmLogout = () => {
+        setLogoutModalOpen(false);
+        logout();
+    };
     const menu = [
         { to: "/", label: "Inicio", icon: HomeIcon, end: true },
         canManageUsers
@@ -70,10 +83,38 @@ export default function Sidebar({ open, onClose }) {
                     </ul>
                 </nav>
 
-                <div className="border-t border-white/10 px-6 py-3.5 text-[11px] text-slate-400">
-                    SciConf · Gestión Científica
+                <div className="mt-auto">
+                    <div className="px-4 pb-2.5">
+                        <p className="truncate px-3.5 text-[11px] font-medium text-slate-300/85">
+                            SciConf · Gestión Científica
+                        </p>
+                    </div>
+
+                    <div className="border-t border-white/10 px-4 py-3.5">
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            aria-label="Cerrar sesión"
+                            className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-red-400/20 bg-red-500/10 px-3.5 py-2.5 text-sm font-medium text-red-300 transition-all hover:border-red-400/35 hover:bg-red-500/20 hover:text-red-200 focus:outline-none focus:ring-2 focus:ring-red-400/30 cursor-pointer"
+                        >
+                            <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                            <span>Cerrar sesión</span>
+                        </button>
+                    </div>
                 </div>
             </aside>
+
+            <ConfirmActionModal
+                isOpen={logoutModalOpen}
+                onClose={() => setLogoutModalOpen(false)}
+                onConfirm={confirmLogout}
+                title="Cerrar sesión"
+                message="¿Estás seguro de que deseas salir de tu cuenta en SciConf?"
+                confirmText="Sí, cerrar sesión"
+                cancelText="Cancelar"
+                variant="danger"
+                iconType="logout"
+            />
         </>
     );
 }

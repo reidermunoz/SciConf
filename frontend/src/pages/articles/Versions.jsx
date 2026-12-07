@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { Bell } from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
-import { getArticles, getMyReviews, getDeadlines } from '../../api/articleApi';
+import { getArticles, getMyReviews, getDeadlines, getPendingReminders, sendReviewReminders } from '../../api/articleApi';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
 import ReviewModal from '../../components/articles/ReviewModal';
 import AssignEvaluatorsModal from '../../components/articles/AssignEvaluatorsModal';
 import DeadlinesConfigModal from '../../components/articles/DeadlinesConfigModal';
+import ReminderEvaluatorsModal from '../../components/articles/ReminderEvaluatorsModal';
 import { TableSkeleton } from '../../components/ui/Skeletons';
 import Tooltip from '../../components/ui/Tooltip';
 import UserAvatar from '../../components/ui/UserAvatar';
@@ -71,6 +73,12 @@ export default function Versions() {
     const [selectedArticleForAssign, setSelectedArticleForAssign] = useState(null);
     const [isAssignOpen, setIsAssignOpen] = useState(false);
     const [isDeadlinesOpen, setIsDeadlinesOpen] = useState(false);
+    // HU-31: Recordatorios a evaluadores (exclusivo Administrador)
+    const [isReminderOpen, setIsReminderOpen] = useState(false);
+    const [reminderPreview, setReminderPreview] = useState(null);
+    const [pendingSummary, setPendingSummary] = useState(null);
+    const [reminderLoading, setReminderLoading] = useState(false);
+    const [reminderSending, setReminderSending] = useState(false);
 
     // Cargar datos en paralelo para reducir el tiempo total de espera
     const fetchData = useCallback(async (isManual = false) => {
@@ -113,6 +121,22 @@ export default function Versions() {
                 );
             }
 
+            if (isAdmin) {
+                tasks.push(
+                    getPendingReminders()
+                        .then((remRes) => {
+                            if (requestIdRef.current === requestId) {
+                                setPendingSummary(remRes.data);
+                            }
+                        })
+                        .catch(() => {
+                            if (requestIdRef.current === requestId) {
+                                setPendingSummary(null);
+                            }
+                        })
+                );
+            }
+
             if (isCommittee) {
                 tasks.push(
                     getMyReviews({ active_role: activeRole }).then((revRes) => {
@@ -149,12 +173,48 @@ export default function Versions() {
         setExpandedReviewsMap({});
         setAdminSearch('');
         setAdminStatusFilter('');
+        setPendingSummary(null);
         setActiveTab(isCommittee && !isAuthor && !isAdmin ? 'my-reviews' : 'my-articles');
         fetchData();
     }, [activeRole, isAdmin, isCommittee, isAuthor, fetchData]);
 
     const toggleAdminReviews = (articleId) => {
         setExpandedReviewsMap((prev) => ({ ...prev, [articleId]: !prev[articleId] }));
+    };
+
+    // HU-31: Consulta quiénes tienen evaluaciones pendientes y abre la confirmación (solo Admin)
+    const handleOpenReminders = async () => {
+        setReminderLoading(true);
+        try {
+            const res = await getPendingReminders();
+            setPendingSummary(res.data);
+            setReminderPreview(res.data);
+            setIsReminderOpen(true);
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'No se pudo consultar las evaluaciones pendientes.');
+        } finally {
+            setReminderLoading(false);
+        }
+    };
+
+    // HU-31: Envía los recordatorios a los evaluadores seleccionados (solo Admin)
+    const handleSendReminders = async (selectedIds) => {
+        setReminderSending(true);
+        try {
+            const res = await sendReviewReminders(selectedIds);
+            if (res.data.sent > 0) {
+                toast.success(res.data.message);
+            } else {
+                toast(res.data.message);
+            }
+            setIsReminderOpen(false);
+            setReminderPreview(null);
+            fetchData();
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'No se pudieron enviar los recordatorios.');
+        } finally {
+            setReminderSending(false);
+        }
     };
 
     const displayedArticles = isAdmin
@@ -169,6 +229,8 @@ export default function Versions() {
 
     const showLoading = loading || loadedRole !== activeRole;
     const effectiveTab = isCommittee ? 'my-reviews' : activeTab;
+    const totalPendientes = pendingSummary?.total_pending_reviews ?? 0;
+    const hasNoPendingReviews = !showLoading && totalPendientes === 0;
 
     return (
         <div className="flex flex-col gap-6">
@@ -212,13 +274,37 @@ export default function Versions() {
                         </button>
                     </Tooltip>
                     {isAdmin && (
-                        <button
-                            type="button"
-                            onClick={() => setIsDeadlinesOpen(true)}
-                            className="rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100 transition"
-                        >
-                            ⚙️ Plazos y Copyright
-                        </button>
+                        <>
+                            <Tooltip
+                                text={
+                                    hasNoPendingReviews
+                                        ? 'No hay evaluaciones pendientes por notificar'
+                                        : 'Enviar recordatorio por correo a los jurados con evaluaciones pendientes'
+                                }
+                                position="bottom"
+                                align="center"
+                                className={`relative inline-flex items-center ${
+                                    hasNoPendingReviews ? 'cursor-not-allowed' : ''
+                                }`}
+                            >
+                                <button
+                                    type="button"
+                                    onClick={handleOpenReminders}
+                                    disabled={showLoading || reminderLoading || totalPendientes === 0}
+                                    className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800 shadow-xs hover:bg-amber-100 transition disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Bell className="size-4" aria-hidden="true" />
+                                    <span>Notificar pendientes</span>
+                                </button>
+                            </Tooltip>
+                            <button
+                                type="button"
+                                onClick={() => setIsDeadlinesOpen(true)}
+                                className="rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100 transition"
+                            >
+                                ⚙️ Plazos y Copyright
+                            </button>
+                        </>
                     )}
                 </div>
             </div>
@@ -880,8 +966,36 @@ export default function Versions() {
                     setSelectedArticleForAssign(null);
                 }}
                 article={selectedArticleForAssign}
-                onAssigned={fetchData}
+                onAssigned={(updatedArticle) => {
+                    if (updatedArticle?.id) {
+                        setMyArticles((prev) =>
+                            prev.map((a) => (a.id === updatedArticle.id ? updatedArticle : a))
+                        );
+                        if (isAdmin) {
+                            getPendingReminders()
+                                .then((remRes) => setPendingSummary(remRes.data))
+                                .catch(() => {});
+                        }
+                    } else {
+                        fetchData();
+                    }
+                }}
             />
+
+            {/* HU-31: Modal de recordatorios a evaluadores con selección individual (solo Admin) */}
+            {isReminderOpen && reminderPreview && (
+                <ReminderEvaluatorsModal
+                    preview={reminderPreview}
+                    deadlines={deadlines}
+                    sending={reminderSending}
+                    onClose={() => {
+                        if (reminderSending) return;
+                        setIsReminderOpen(false);
+                        setReminderPreview(null);
+                    }}
+                    onConfirm={handleSendReminders}
+                />
+            )}
         </div>
     );
 }

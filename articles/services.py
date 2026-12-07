@@ -1,14 +1,23 @@
 import random
+import threading
 from datetime import datetime, date, time, timedelta
-from django.core.mail import send_mail
+from django.conf import settings
+from django.core.mail import EmailMessage, get_connection, send_mail
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from django.db import transaction, DatabaseError
 from django.db.models import Count, Q
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    ADMIN_ROLE_ALIASES,
+    resolve_active_role,
+)
 from users.serializers import resolve_user_avatar_url
 from .models import (
     Article, ArticleStatus, ThematicLine, ArticleReview, ConferenceDeadline,
-    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus,
+    Notification, NotificationTargetRole, NotificationType,
 )
 
 User = get_user_model()
@@ -42,9 +51,9 @@ def can_submit_final_version():
 
 def _get_article_conflict_emails(article):
     return {
-        email.strip().lower()
-        for email in article.coauthors.values_list('email', flat=True)
-        if email
+        c.email.strip().lower()
+        for c in article.coauthors.all()
+        if c.email
     }
 
 
@@ -56,11 +65,11 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
     3. Sin conflicto de interés (no autor ni coautor del artículo).
     4. Preservación de jurados que ya enviaron su evaluación en reasignaciones.
     """
-    evaluated_ids = set(
-        article.reviews.filter(is_approved__isnull=False).values_list('evaluator_id', flat=True)
-    )
-    existing_ids = set(article.reviews.values_list('evaluator_id', flat=True))
+    existing_reviews = list(article.reviews.all())
+    existing_ids = {r.evaluator_id for r in existing_reviews}
+    evaluated_ids = {r.evaluator_id for r in existing_reviews if r.is_approved is not None}
     coauthor_emails = _get_article_conflict_emails(article)
+    newly_assigned_users = []
 
     if evaluator_ids is None:
         if len(existing_ids) >= 3:
@@ -101,6 +110,7 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
             remaining = slots_needed - len(thematic_matches)
             selected_new = thematic_matches + random.sample(other_eligible, remaining)
         target_ids = list(existing_ids) + [m.id for m in selected_new]
+        newly_assigned_users = selected_new
     else:
         try:
             unique_ids = list(dict.fromkeys(int(eid) for eid in evaluator_ids))
@@ -117,7 +127,7 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
         if article.author_id in unique_ids:
             return False, "Conflicto de interés: el autor del artículo no puede ser asignado como jurado."
 
-        new_ids = [uid for uid in unique_ids if uid not in existing_ids]
+        new_ids_set = {uid for uid in unique_ids if uid not in existing_ids}
         selected_users = list(
             User.objects.filter(
                 id__in=unique_ids,
@@ -133,17 +143,27 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
         for member in selected_users:
             if (member.email or '').strip().lower() in coauthor_emails:
                 return False, f"Conflicto de interés: {member.get_full_name() or member.username} es coautor del artículo."
-            if member.id in new_ids and member.total_assigned_count >= 3:
+            if member.id in new_ids_set and member.total_assigned_count >= 3:
                 return False, f"Cupo lleno: {member.get_full_name() or member.username} ya tiene 3 artículos asignados."
 
         target_ids = unique_ids
+        newly_assigned_users = [m for m in selected_users if m.id in new_ids_set]
 
     newly_assigned_ids = [uid for uid in target_ids if uid not in existing_ids]
+    pending_to_remove_ids = (existing_ids - evaluated_ids) - set(target_ids)
 
     with transaction.atomic():
-        article.reviews.filter(is_approved__isnull=True).exclude(evaluator_id__in=target_ids).delete()
-        for uid in newly_assigned_ids:
-            ArticleReview.objects.create(article=article, evaluator_id=uid)
+        if pending_to_remove_ids:
+            ArticleReview.objects.filter(
+                article=article,
+                is_approved__isnull=True,
+                evaluator_id__in=pending_to_remove_ids,
+            ).delete()
+        if newly_assigned_ids:
+            ArticleReview.objects.bulk_create([
+                ArticleReview(article=article, evaluator_id=uid)
+                for uid in newly_assigned_ids
+            ])
 
         if len(target_ids) == 0:
             if article.status == ArticleStatus.EN_REVISION:
@@ -153,27 +173,254 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
             article.status = ArticleStatus.EN_REVISION
             article.save(update_fields=['status'])
 
+    if hasattr(article, '_prefetched_objects_cache'):
+        article._prefetched_objects_cache.pop('reviews', None)
+
     if newly_assigned_ids:
-        _notify_assigned_evaluators(article, newly_assigned_ids)
+        _notify_assigned_evaluators(article, newly_assigned_ids, evaluators=newly_assigned_users)
 
     if len(target_ids) == len(evaluated_ids) and len(target_ids) < 3:
         return True, f"Se limpiaron los jurados pendientes del artículo '{article.title}'."
     return True, f"Se asignaron {len(target_ids)} jurado(s) exitosamente al artículo '{article.title}'."
 
 
-def _notify_assigned_evaluators(article, evaluator_ids):
-    """Envía un correo de notificación a cada evaluador recién asignado."""
+def _format_deadline_local(dt):
+    if not dt:
+        return None
+    local_dt = timezone.localtime(dt) if timezone.is_aware(dt) else dt
+    return local_dt.strftime('%d/%m/%Y %H:%M')
+
+
+def create_notifications(recipients, target_role, notif_type, title, message, article=None):
+    """Crea notificaciones internas deduplicadas por destinatario."""
+    seen_ids = set()
+    to_create = []
+    for rec in recipients or []:
+        if rec is None:
+            continue
+        rec_id = rec.id if hasattr(rec, 'id') else int(rec)
+        if rec_id in seen_ids:
+            continue
+        seen_ids.add(rec_id)
+        to_create.append(
+            Notification(
+                recipient_id=rec_id,
+                target_role=target_role,
+                article=article,
+                type=notif_type,
+                title=title[:160],
+                message=message,
+            )
+        )
+    if to_create:
+        Notification.objects.bulk_create(to_create)
+    return len(to_create)
+
+
+def _get_admin_users():
+    return list(
+        User.objects.filter(
+            roles__name__in=ADMIN_ROLE_ALIASES,
+            is_active=True,
+        ).distinct()
+    )
+
+
+def _get_article_author_users(article):
+    """Retorna el autor principal y coautores que tengan cuenta activa registrada."""
+    users = []
+    if article.author_id:
+        users.append(article.author)
+    coauthor_emails = [
+        c.email.strip()
+        for c in article.coauthors.all()
+        if c.email and c.email.strip()
+    ]
+    if coauthor_emails:
+        email_q = Q()
+        for email in coauthor_emails:
+            email_q |= Q(email__iexact=email)
+        users.extend(User.objects.filter(email_q, is_active=True))
+    return users
+
+
+def notify_admins_article_submitted(article):
+    """Notifica a los administradores cuando se postula un nuevo artículo."""
+    author_name = article.author.get_full_name() or article.author.username
+    create_notifications(
+        recipients=_get_admin_users(),
+        target_role=NotificationTargetRole.ADMIN,
+        notif_type=NotificationType.ARTICLE_SUBMITTED,
+        title='Nuevo artículo postulado',
+        message=f'{author_name} postuló el artículo "{article.title}" ({article.thematic_line}).',
+        article=article,
+    )
+
+
+def notify_evaluators_corrected_version(article):
+    """Notifica a los jurados asignados cuando el autor sube la versión corregida."""
+    evaluators = [
+        r.evaluator
+        for r in article.reviews.select_related('evaluator').all()
+        if r.evaluator and r.evaluator.is_active
+    ]
+    if not evaluators:
+        return
+    create_notifications(
+        recipients=evaluators,
+        target_role=NotificationTargetRole.COMMITTEE,
+        notif_type=NotificationType.VERSION_UPDATED,
+        title='Nueva versión corregida disponible',
+        message=(
+            f'El autor subió la versión corregida de "{article.title}" '
+            f'para segunda revisión y aval de presentación.'
+        ),
+        article=article,
+    )
+
+
+def notify_on_evaluation_submitted(review, previous_status):
+    """
+    Crea notificaciones In-App al registrar una evaluación de jurado:
+    - Autor (y coautores): artículo calificado, requiere correcciones (ACEPTADO) o dictamen final.
+    - Administradores: si todos los jurados asignados ya completaron su evaluación.
+    """
+    article = review.article
+    author_users = _get_article_author_users(article)
+
+    if article.status == ArticleStatus.ACEPTADO and previous_status != ArticleStatus.ACEPTADO:
+        notif_type = NotificationType.CORRECTIONS_REQUIRED
+        title = 'Artículo aceptado · Requiere correcciones'
+        message = (
+            f'Tu artículo "{article.title}" fue aceptado por el comité y requiere '
+            f'subir la versión corregida para optar al aval de presentación.'
+        )
+    elif article.status == ArticleStatus.RECHAZADO and previous_status != ArticleStatus.RECHAZADO:
+        notif_type = NotificationType.ARTICLE_GRADED
+        title = 'Dictamen final registrado'
+        message = (
+            f'Tu artículo "{article.title}" completó su evaluación con dictamen de No aprobado. '
+            f'Consulta la retroalimentación en Versiones y revisiones.'
+        )
+    else:
+        notif_type = NotificationType.ARTICLE_GRADED
+        title = 'Artículo calificado por un jurado'
+        message = (
+            f'Un jurado registró su evaluación y calificación de rúbrica para "{article.title}".'
+        )
+
+    create_notifications(
+        recipients=author_users,
+        target_role=NotificationTargetRole.AUTHOR,
+        notif_type=notif_type,
+        title=title,
+        message=message,
+        article=article,
+    )
+
+    if article.reviews.exists() and not article.reviews.filter(is_approved__isnull=True).exists():
+        create_notifications(
+            recipients=_get_admin_users(),
+            target_role=NotificationTargetRole.ADMIN,
+            notif_type=NotificationType.REVIEWS_COMPLETED,
+            title='Evaluaciones completadas',
+            message=f'Todos los jurados asignados completaron su evaluación para "{article.title}".',
+            article=article,
+        )
+
+
+def notify_on_presentation_endorsement(review, approved, previous_status):
+    """Notifica al autor (y coautores) sobre el resultado del aval de presentación."""
+    article = review.article
+    author_users = _get_article_author_users(article)
+
+    if not approved:
+        notif_type = NotificationType.CORRECTIONS_REQUIRED
+        title = 'Correcciones requeridas en tu ponencia'
+        message = (
+            f'Un jurado indicó que la versión corregida de "{article.title}" '
+            f'requiere ajustes adicionales antes del aval de presentación.'
+        )
+    elif (
+        article.status == ArticleStatus.CON_AVAL_PRESENTACION
+        and previous_status != ArticleStatus.CON_AVAL_PRESENTACION
+    ):
+        notif_type = NotificationType.ARTICLE_APPROVED
+        title = 'Aval para presentación otorgado'
+        message = (
+            f'Tu artículo "{article.title}" recibió el aval para presentación en la conferencia.'
+        )
+    else:
+        notif_type = NotificationType.ARTICLE_GRADED
+        title = 'Aval parcial de presentación'
+        message = (
+            f'Un jurado registró su voto favorable de aval para presentación en "{article.title}".'
+        )
+
+    create_notifications(
+        recipients=author_users,
+        target_role=NotificationTargetRole.AUTHOR,
+        notif_type=notif_type,
+        title=title,
+        message=message,
+        article=article,
+    )
+
+
+def notify_on_publication_endorsement(review):
+    """Notifica al autor (y coautores) cuando el artículo recibe el aval de publicación."""
+    article = review.article
+    create_notifications(
+        recipients=_get_article_author_users(article),
+        target_role=NotificationTargetRole.AUTHOR,
+        notif_type=NotificationType.ARTICLE_APPROVED,
+        title='Aval para publicación otorgado',
+        message=f'Tu artículo "{article.title}" recibió el aval final para publicación.',
+        article=article,
+    )
+
+
+def _notify_assigned_evaluators(article, evaluator_ids, evaluators=None):
+    """
+    Crea notificaciones In-App y envía un correo de notificación a cada evaluador recién
+    asignado reutilizando una única conexión SMTP en segundo plano cuando el backend es SMTP.
+    """
     deadline = get_conference_deadlines()
+    deadline_fmt = _format_deadline_local(deadline.reviews_deadline) if deadline else None
     deadline_line = (
-        f"Fecha límite de revisión: {deadline.reviews_deadline.strftime('%d/%m/%Y %H:%M')}\n"
-        if deadline and deadline.reviews_deadline
+        f"Fecha límite de revisión: {deadline_fmt}\n"
+        if deadline_fmt
         else ""
     )
-    evaluators = User.objects.filter(id__in=evaluator_ids).exclude(email='')
-    for member in evaluators:
-        send_mail(
-            subject=f'Nueva asignación de evaluación en SciConf: {article.title}',
-            message=(
+    all_members = (
+        list(evaluators)
+        if evaluators is not None
+        else list(User.objects.filter(id__in=evaluator_ids))
+    )
+    if not all_members:
+        return
+
+    in_app_msg = f'Se te asignó la revisión del artículo "{article.title}".'
+    if deadline_fmt:
+        in_app_msg += f' Fecha límite: {deadline_fmt}.'
+    create_notifications(
+        recipients=all_members,
+        target_role=NotificationTargetRole.COMMITTEE,
+        notif_type=NotificationType.REVIEW_ASSIGNED,
+        title='Nueva revisión asignada',
+        message=in_app_msg,
+        article=article,
+    )
+
+    members = [m for m in all_members if m.email]
+    if not members:
+        return
+
+    subject = f'Nueva asignación de evaluación en SciConf: {article.title}'
+    messages = [
+        EmailMessage(
+            subject=subject,
+            body=(
                 f"Hola {member.first_name or member.username},\n\n"
                 f"Has sido asignado como jurado evaluador del siguiente artículo en SciConf:\n\n"
                 f"  • Título: {article.title}\n"
@@ -182,9 +429,23 @@ def _notify_assigned_evaluators(article, evaluator_ids):
                 f"Ingresa a SciConf en el módulo 'Versiones y revisiones' para revisar el PDF inicial y registrar tu evaluación.\n"
             ),
             from_email=None,
-            recipient_list=[member.email],
-            fail_silently=True,
+            to=[member.email],
         )
+        for member in members
+    ]
+
+    def _send_batch():
+        try:
+            conn = get_connection(fail_silently=True)
+            conn.send_messages(messages)
+        except Exception:
+            pass
+
+    backend_name = (getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    if 'smtp' in backend_name:
+        threading.Thread(target=_send_batch, daemon=True).start()
+    else:
+        _send_batch()
 
 
 # ---------------------------------------------------------------------------
@@ -236,24 +497,47 @@ def can_send_review_reminders():
     return True, ''
 
 
-def send_review_reminders():
+def send_review_reminders(evaluator_ids=None):
     """
     Envía UN correo por jurado con la lista de sus artículos pendientes.
+    Si se especifica `evaluator_ids`, notifica únicamente a esos jurados.
     No se envía nada a quienes ya entregaron todas sus evaluaciones.
     Devuelve un resumen: {'sent': n, 'failed': [...], 'evaluators': [...], 'pending_reviews': n}.
     """
     deadline = get_conference_deadlines()
+    deadline_fmt = _format_deadline_local(deadline.reviews_deadline) if deadline else None
     deadline_line = (
-        f"Fecha límite de revisión: {timezone.localtime(deadline.reviews_deadline).strftime('%d/%m/%Y %H:%M')}\n\n"
-        if deadline and deadline.reviews_deadline
+        f"Fecha límite de revisión: {deadline_fmt}\n\n"
+        if deadline_fmt
         else ""
     )
 
+    entries = group_pending_reviews_by_evaluator()
+    if evaluator_ids is not None:
+        target_ids = set(evaluator_ids)
+        entries = [entry for entry in entries if entry['evaluator'].id in target_ids]
+
     summary = {'sent': 0, 'failed': [], 'evaluators': [], 'pending_reviews': 0}
-    for entry in group_pending_reviews_by_evaluator():
+    for entry in entries:
         member = entry['evaluator']
         articles = entry['articles']
         summary['pending_reviews'] += len(articles)
+
+        if len(articles) == 1:
+            notif_msg = f'Tienes pendiente evaluar el artículo "{articles[0].title}".'
+        else:
+            notif_msg = f'Tienes {len(articles)} evaluaciones pendientes por entregar.'
+        if deadline_fmt:
+            notif_msg += f' Fecha límite: {deadline_fmt}.'
+        create_notifications(
+            recipients=[member],
+            target_role=NotificationTargetRole.COMMITTEE,
+            notif_type=NotificationType.REVIEW_REMINDER,
+            title='Recordatorio de evaluación pendiente',
+            message=notif_msg,
+            article=articles[0] if len(articles) == 1 else None,
+        )
+
         article_lines = "".join(
             f"  • {article.title} ({article.thematic_line})\n" for article in articles
         )
@@ -1030,12 +1314,6 @@ def publish_conference_agenda():
 # =====================================================================
 # MÓDULO DE ANALÍTICA Y DASHBOARD POR ROL
 # =====================================================================
-
-from users.permissions import (
-    ACTIVE_ROLE_ADMIN,
-    ACTIVE_ROLE_COMMITTEE,
-    resolve_active_role,
-)
 
 DASHBOARD_STATUS_ORDER = [
     (ArticleStatus.POSTULADO, 'Postulado'),
