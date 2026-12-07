@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { requestPasswordReset, confirmPasswordReset } from "../../api/userApi";
 import PasswordInput from "../../components/common/PasswordInput";
 import AuthLayout from "../../components/layout/AuthLayout";
+import LoadingButton from "../../components/ui/LoadingButton";
 
 export default function ForgotPassword() {
     const navigate = useNavigate();
@@ -138,13 +139,16 @@ export default function ForgotPassword() {
                                     />
                                 </div>
 
-                                <button
+                                <LoadingButton
                                     type="submit"
-                                    disabled={loading}
-                                    className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+                                    loading={loading}
+                                    loadingText="Enviando código..."
+                                    variant="primary"
+                                    size="lg"
+                                    className="mt-2 w-full"
                                 >
-                                    {loading ? "Enviando código..." : "Enviar código de seguridad"}
-                                </button>
+                                    Enviar código de seguridad
+                                </LoadingButton>
                             </>
                         )}
 
@@ -208,13 +212,16 @@ export default function ForgotPassword() {
                                     />
                                 </div>
 
-                                <button
+                                <LoadingButton
                                     type="submit"
-                                    disabled={loading}
-                                    className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+                                    loading={loading}
+                                    loadingText="Restableciendo..."
+                                    variant="primary"
+                                    size="lg"
+                                    className="mt-2 w-full"
                                 >
-                                    {loading ? "Restableciendo..." : "Restablecer Contraseña"}
-                                </button>
+                                    Restablecer Contraseña
+                                </LoadingButton>
 
                                 <div className="text-center mt-2">
                                     <button

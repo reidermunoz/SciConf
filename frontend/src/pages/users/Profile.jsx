@@ -6,6 +6,7 @@ import PasswordInput from "../../components/common/PasswordInput";
 import { ProfileSkeleton } from "../../components/ui/Skeletons";
 import UserAvatar from "../../components/ui/UserAvatar";
 import Tooltip from "../../components/ui/Tooltip";
+import LoadingButton from "../../components/ui/LoadingButton";
 
 /**
  * Recorta automáticamente la imagen al centro (1:1 cuadrado) y la ajusta a 256x256 px
@@ -878,24 +879,21 @@ export default function Profile() {
                                             type="button"
                                             onClick={handleReset}
                                             disabled={loading || !isDirty}
-                                            className="w-full rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                                            className="h-11 w-full rounded-lg border border-slate-300 px-5 text-center text-sm font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                                         >
                                             Restablecer
                                         </button>
-                                        <button
+                                        <LoadingButton
                                             type="submit"
-                                            disabled={loading || !isDirty}
-                                            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-500 px-6 py-2.5 text-center text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                                            loading={loading}
+                                            loadingText="Guardando..."
+                                            disabled={!isDirty}
+                                            variant="primary"
+                                            size="lg"
+                                            className="w-full px-6 sm:w-auto"
                                         >
-                                            {loading ? (
-                                                <>
-                                                    <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                                                    <span>Guardando cambios...</span>
-                                                </>
-                                            ) : (
-                                                "Guardar cambios"
-                                            )}
-                                        </button>
+                                            Guardar cambios
+                                        </LoadingButton>
                                     </div>
                                 </div>
                             </div>

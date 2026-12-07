@@ -7,6 +7,7 @@ import ConfirmActionModal from "../common/ConfirmActionModal";
 import { TableSkeleton } from "../ui/Skeletons";
 import UserAvatar from "../ui/UserAvatar";
 import Tooltip from "../ui/Tooltip";
+import LoadingButton from "../ui/LoadingButton";
 
 export default function UserList({ refreshTrigger, onLoadingChange }) {
     const { user: currentUser, isAdmin, isCommittee, canManageUsers, canChangeRoles } = useAuth();
@@ -112,7 +113,11 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     }, [onLoadingChange]);
 
     useEffect(() => {
-        fetchData(Boolean(refreshTrigger && refreshTrigger > 0));
+        const isManual =
+            typeof refreshTrigger === "object"
+                ? Boolean(refreshTrigger?.isManual && refreshTrigger?.count > 0)
+                : Boolean(refreshTrigger && refreshTrigger > 0);
+        fetchData(isManual);
     }, [fetchData, refreshTrigger]);
 
     const userRoleNames = (userRoleIds = []) =>
@@ -712,8 +717,11 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                 </div>
                             </div>
                             <button
-                                onClick={() => setEditingUser(null)}
-                                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                                type="button"
+                                onClick={() => !saving && setEditingUser(null)}
+                                disabled={saving}
+                                aria-label="Cerrar modal"
+                                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 ✕
                             </button>
@@ -724,9 +732,10 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                 <input
                                     type="text"
                                     value={editForm.username}
+                                    disabled={saving}
                                     onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
                                     required
-                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-3">
@@ -735,8 +744,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     <input
                                         type="text"
                                         value={editForm.first_name}
+                                        disabled={saving}
                                         onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })}
-                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div>
@@ -744,8 +754,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     <input
                                         type="text"
                                         value={editForm.last_name}
+                                        disabled={saving}
                                         onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
-                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                             </div>
@@ -754,9 +765,10 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                 <input
                                     type="email"
                                     value={editForm.email}
+                                    disabled={saving}
                                     onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
                                     required
-                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-3">
@@ -765,9 +777,10 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     <input
                                         type="tel"
                                         value={editForm.phone}
+                                        disabled={saving}
                                         onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
                                         placeholder="+57 300 123 4567"
-                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div>
@@ -775,9 +788,10 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     <input
                                         type="text"
                                         value={editForm.institution}
+                                        disabled={saving}
                                         onChange={(e) => setEditForm({ ...editForm, institution: e.target.value })}
                                         placeholder="Ej. Universidad"
-                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500"
+                                        className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                             </div>
@@ -789,12 +803,18 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                         {assignableRoles.map((r) => {
                                             const checked = editForm.roles.includes(r.id);
                                             return (
-                                                <label key={r.id} className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+                                                <label
+                                                    key={r.id}
+                                                    className={`flex items-center gap-2 text-sm text-gray-700 ${
+                                                        saving ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                                                    }`}
+                                                >
                                                     <input
                                                         type="checkbox"
                                                         checked={checked}
+                                                        disabled={saving}
                                                         onChange={() => handleToggleEditRole(r.id)}
-                                                        className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+                                                        className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
                                                     />
                                                     <span>{r.name}</span>
                                                 </label>
@@ -810,8 +830,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                         id="edit-is-active"
                                         type="checkbox"
                                         checked={editForm.is_active}
+                                        disabled={saving}
                                         onChange={(e) => setEditForm({ ...editForm, is_active: e.target.checked })}
-                                        className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+                                        className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
                                     />
                                     <label htmlFor="edit-is-active" className="cursor-pointer text-xs font-medium text-gray-700">
                                         Cuenta activa (permite al usuario iniciar sesión en el sistema)
@@ -822,17 +843,20 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                 <button
                                     type="button"
                                     onClick={() => setEditingUser(null)}
-                                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                    disabled={saving}
+                                    className="h-10 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     Cancelar
                                 </button>
-                                <button
+                                <LoadingButton
                                     type="submit"
-                                    disabled={saving}
-                                    className="rounded-lg bg-brand-500 px-5 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
+                                    loading={saving}
+                                    loadingText="Guardando..."
+                                    variant="primary"
+                                    size="md"
                                 >
-                                    {saving ? "Guardando..." : "Guardar cambios"}
-                                </button>
+                                    Guardar cambios
+                                </LoadingButton>
                             </div>
                         </form>
                     </div>

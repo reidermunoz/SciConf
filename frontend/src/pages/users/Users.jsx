@@ -1,14 +1,24 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { RefreshCw, UserPlus } from "lucide-react";
 import ListUsers from "../../components/users/UsersList";
+import CreateUserModal from "../../components/users/CreateUserModal";
 import useAuth from "../../hooks/useAuth";
 import Tooltip from "../../components/ui/Tooltip";
 
 export default function Users() {
     const { canManageUsers } = useAuth();
-    const [refreshTrigger, setRefreshTrigger] = useState(0);
+    const [refreshTrigger, setRefreshTrigger] = useState({ count: 0, isManual: false });
     const [loading, setLoading] = useState(false);
-    
+    const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+
+    const handleManualRefresh = () => {
+        setRefreshTrigger((prev) => ({ count: prev.count + 1, isManual: true }));
+    };
+
+    const handleUserCreated = () => {
+        setRefreshTrigger((prev) => ({ count: prev.count + 1, isManual: false }));
+    };
+
     return (
         <div className="flex flex-col gap-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -26,39 +36,38 @@ export default function Users() {
                     >
                         <button
                             type="button"
-                            onClick={() => setRefreshTrigger((prev) => prev + 1)}
+                            onClick={handleManualRefresh}
                             disabled={loading}
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-medium leading-none whitespace-nowrap text-slate-700 shadow-xs transition-all duration-150 cursor-pointer hover:bg-slate-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${loading ? "animate-spin text-brand-600" : ""}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
+                            <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${loading ? "animate-spin text-brand-600" : ""}`}
+                                aria-hidden="true"
+                            />
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
                     {/* Solo Administradores y Miembros del Comité pueden ver el botón de crear */}
                     {canManageUsers && (
-                        <Link
-                            to="/create-user"
-                            className="rounded-lg bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600 transition shadow-xs"
+                        <button
+                            type="button"
+                            onClick={() => setIsCreateModalOpen(true)}
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-blue-600 bg-blue-600 text-xs font-medium leading-none whitespace-nowrap text-white shadow-xs transition-all duration-150 cursor-pointer hover:bg-blue-700 active:scale-[0.99]"
                         >
-                            + Crear usuario
-                        </Link>
+                            <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Crear usuario</span>
+                        </button>
                     )}
                 </div>
             </div>
             <ListUsers refreshTrigger={refreshTrigger} onLoadingChange={setLoading} />
+            {canManageUsers && (
+                <CreateUserModal
+                    isOpen={isCreateModalOpen}
+                    onClose={() => setIsCreateModalOpen(false)}
+                    onCreated={handleUserCreated}
+                />
+            )}
         </div>
     );
 }

@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { THEMATIC_LINES } from '../../api/articleApi';
+import PickerInput from '../ui/PickerInput';
+import Tooltip from '../ui/Tooltip';
+import LoadingButton from '../ui/LoadingButton';
 
 const formatTimeForInput = (timeStr, fallback = '08:00') => {
     if (!timeStr) return fallback;
@@ -105,13 +108,17 @@ export default function SessionModal({
                             Cada sesión agrupa ponencias de una única línea temática en una sala y bloque horario.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                    >
-                        ✕
-                    </button>
+                    <Tooltip text="Cerrar modal" position="bottom" align="right">
+                        <button
+                            type="button"
+                            onClick={() => !saving && onClose()}
+                            disabled={saving}
+                            aria-label="Cerrar modal"
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            ✕
+                        </button>
+                    </Tooltip>
                 </div>
 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 text-sm">
@@ -121,9 +128,9 @@ export default function SessionModal({
                         </label>
                         <select
                             value={form.thematic_line}
-                            disabled={hasAssignedSlots}
+                            disabled={hasAssignedSlots || saving}
                             onChange={(e) => handleThemeChange(e.target.value)}
-                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-100"
+                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
                         >
                             {THEMATIC_LINES.map((line) => (
                                 <option key={line} value={line}>
@@ -145,10 +152,11 @@ export default function SessionModal({
                         <input
                             type="text"
                             required
+                            disabled={saving}
                             value={form.title}
                             onChange={(e) => setForm({ ...form, title: e.target.value })}
                             placeholder="Ej. Sesión Sistemas Inteligentes #1"
-                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                     </div>
 
@@ -159,9 +167,10 @@ export default function SessionModal({
                             </label>
                             <select
                                 required
+                                disabled={saving}
                                 value={form.room}
                                 onChange={(e) => setForm({ ...form, room: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             >
                                 <option value="">Seleccionar sala...</option>
                                 {activeRooms.map((r) => (
@@ -176,14 +185,14 @@ export default function SessionModal({
                             <label className="mb-1 block text-xs font-semibold text-gray-700">
                                 Fecha *
                             </label>
-                            <input
+                            <PickerInput
                                 type="date"
                                 required
+                                disabled={saving}
                                 min={config?.start_date || undefined}
                                 max={config?.end_date || undefined}
                                 value={form.date}
                                 onChange={(e) => setForm({ ...form, date: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                             />
                         </div>
                     </div>
@@ -193,12 +202,12 @@ export default function SessionModal({
                             <label className="mb-1 block text-xs font-semibold text-gray-700">
                                 Hora de inicio *
                             </label>
-                            <input
+                            <PickerInput
                                 type="time"
                                 required
+                                disabled={saving}
                                 value={form.start_time}
                                 onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                             />
                         </div>
 
@@ -206,12 +215,12 @@ export default function SessionModal({
                             <label className="mb-1 block text-xs font-semibold text-gray-700">
                                 Hora de fin *
                             </label>
-                            <input
+                            <PickerInput
                                 type="time"
                                 required
+                                disabled={saving}
                                 value={form.end_time}
                                 onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                             />
                         </div>
                     </div>
@@ -227,17 +236,21 @@ export default function SessionModal({
                             type="button"
                             onClick={onClose}
                             disabled={saving}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                            className="h-10 rounded-lg border border-gray-300 px-4 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={saving || activeRooms.length === 0}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                            loading={saving}
+                            loadingText="Guardando..."
+                            disabled={activeRooms.length === 0}
+                            variant="primary"
+                            size="md"
+                            className="text-xs font-semibold"
                         >
-                            {saving ? 'Guardando...' : sessionToEdit ? 'Guardar cambios' : 'Crear sesión'}
-                        </button>
+                            {sessionToEdit ? 'Guardar cambios' : 'Crear sesión'}
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

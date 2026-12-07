@@ -1,5 +1,8 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import PickerInput from '../ui/PickerInput';
+import Tooltip from '../ui/Tooltip';
+import LoadingButton from '../ui/LoadingButton';
 
 const formatTimeForInput = (timeStr, fallback = '08:00') => {
     if (!timeStr) return fallback;
@@ -203,13 +206,17 @@ export default function SlotModal({
                             El servidor validará que coincida la línea temática y no existan cruces de sala ni de autor/ponente.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                    >
-                        ✕
-                    </button>
+                    <Tooltip text="Cerrar modal" position="bottom" align="right">
+                        <button
+                            type="button"
+                            onClick={() => !saving && onClose()}
+                            disabled={saving}
+                            aria-label="Cerrar modal"
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            ✕
+                        </button>
+                    </Tooltip>
                 </div>
 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 text-sm">
@@ -222,8 +229,8 @@ export default function SlotModal({
                             required
                             value={selectedSessionId}
                             onChange={(e) => handleSessionChange(e.target.value)}
-                            disabled={Boolean(session && !preselectedArticle && !slotToEdit)}
-                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-100"
+                            disabled={Boolean(session && !preselectedArticle && !slotToEdit) || saving}
+                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
                         >
                             <option value="">Seleccionar sesión...</option>
                             {compatibleSessions.map((s) => (
@@ -262,9 +269,10 @@ export default function SlotModal({
                             <>
                                 <select
                                     required
+                                    disabled={saving}
                                     value={selectedArticleId}
                                     onChange={(e) => handleArticleChange(e.target.value)}
-                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                 >
                                     <option value="">
                                         {matchingArticles.length === 0
@@ -294,10 +302,11 @@ export default function SlotModal({
                         <input
                             type="text"
                             required
+                            disabled={saving}
                             value={presenter}
                             onChange={(e) => setPresenter(e.target.value)}
                             placeholder="Nombre del autor o coautor que expondrá..."
-                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                            className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                         {presenterSuggestions.length > 1 && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -306,8 +315,9 @@ export default function SlotModal({
                                     <button
                                         key={name}
                                         type="button"
+                                        disabled={saving}
                                         onClick={() => setPresenter(name)}
-                                        className={`rounded-md border px-2 py-0.5 text-[11px] transition ${
+                                        className={`rounded-md border px-2 py-0.5 text-[11px] transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                                             presenter === name
                                                 ? 'border-brand-400 bg-brand-50 font-semibold text-brand-700'
                                                 : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100'
@@ -326,24 +336,24 @@ export default function SlotModal({
                             <label className="mb-1 block text-xs font-semibold text-gray-700">
                                 Hora inicio ponencia *
                             </label>
-                            <input
+                            <PickerInput
                                 type="time"
                                 required
+                                disabled={saving}
                                 value={startTime}
                                 onChange={(e) => handleStartTimeChange(e.target.value)}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                             />
                         </div>
                         <div>
                             <label className="mb-1 block text-xs font-semibold text-gray-700">
                                 Hora fin ponencia *
                             </label>
-                            <input
+                            <PickerInput
                                 type="time"
                                 required
+                                disabled={saving}
                                 value={endTime}
                                 onChange={(e) => setEndTime(e.target.value)}
-                                className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                             />
                         </div>
                     </div>
@@ -364,17 +374,21 @@ export default function SlotModal({
                             type="button"
                             onClick={onClose}
                             disabled={saving}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                            className="h-10 rounded-lg border border-gray-300 px-4 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={saving || !selectedSessionId || !selectedArticleId}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                            loading={saving}
+                            loadingText="Guardando..."
+                            disabled={!selectedSessionId || !selectedArticleId}
+                            variant="primary"
+                            size="md"
+                            className="text-xs font-semibold"
                         >
-                            {saving ? 'Guardando...' : slotToEdit ? 'Guardar cambios' : 'Programar ponencia'}
-                        </button>
+                            {slotToEdit ? 'Guardar cambios' : 'Programar ponencia'}
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

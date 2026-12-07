@@ -1,6 +1,22 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { Bell } from 'lucide-react';
+import {
+    AlertTriangle,
+    Bell,
+    Calendar,
+    Check,
+    Download,
+    Eye,
+    FilePenLine,
+    FileText,
+    Hourglass,
+    RefreshCw,
+    Scale,
+    Settings,
+    Upload,
+    Users,
+    X,
+} from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import { getArticles, getMyReviews, getDeadlines, getPendingReminders, sendReviewReminders } from '../../api/articleApi';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
@@ -245,34 +261,6 @@ export default function Versions() {
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3">
-                    <Tooltip
-                        text="Actualizar datos desde la base de datos"
-                        position="bottom"
-                        align={isAdmin ? 'center' : 'right'}
-                    >
-                        <button
-                            type="button"
-                            onClick={() => fetchData(true)}
-                            disabled={showLoading}
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
-                        >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
-                            <span>Actualizar</span>
-                        </button>
-                    </Tooltip>
                     {isAdmin && (
                         <>
                             <Tooltip
@@ -291,21 +279,40 @@ export default function Versions() {
                                     type="button"
                                     onClick={handleOpenReminders}
                                     disabled={showLoading || reminderLoading || totalPendientes === 0}
-                                    className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800 shadow-xs hover:bg-amber-100 transition disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-medium leading-none whitespace-nowrap text-amber-800 shadow-xs transition-colors cursor-pointer hover:bg-amber-100 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    <Bell className="size-4" aria-hidden="true" />
+                                    <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
                                     <span>Notificar pendientes</span>
                                 </button>
                             </Tooltip>
                             <button
                                 type="button"
                                 onClick={() => setIsDeadlinesOpen(true)}
-                                className="rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-medium leading-none whitespace-nowrap text-brand-700 transition-colors cursor-pointer hover:bg-brand-100"
                             >
-                                ⚙️ Plazos y Copyright
+                                <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Plazos y Copyright</span>
                             </button>
                         </>
                     )}
+                    <Tooltip
+                        text="Actualizar datos desde la base de datos"
+                        position="bottom"
+                        align="right"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => fetchData(true)}
+                            disabled={showLoading}
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-xs font-medium leading-none whitespace-nowrap text-gray-700 shadow-xs transition-colors cursor-pointer hover:bg-gray-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                aria-hidden="true"
+                            />
+                            <span>Actualizar</span>
+                        </button>
+                    </Tooltip>
                 </div>
             </div>
             
@@ -314,25 +321,27 @@ export default function Versions() {
                 {(isAuthor || isAdmin) && (
                     <button
                         onClick={() => setActiveTab('my-articles')}
-                        className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-5 py-3 text-sm font-medium transition ${
                             effectiveTab === 'my-articles'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        📄 Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})
+                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})</span>
                     </button>
                 )}
                 {isCommittee && (
                     <button
                         onClick={() => setActiveTab('my-reviews')}
-                        className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-5 py-3 text-sm font-medium transition ${
                             effectiveTab === 'my-reviews'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        ⚖️ Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})
+                        <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})</span>
                     </button>
                 )}
             </div>
@@ -405,7 +414,7 @@ export default function Versions() {
                                 if (isAdmin) return null;
                                 if (art.status === 'POSTULADO') {
                                     return {
-                                        label: '📤 Reemplazar PDF Inicial',
+                                        label: 'Reemplazar PDF Inicial',
                                         fixedType: 'INICIAL',
                                         enabled: isPrincipalAuthor && isSubmissionOpen,
                                         title: !isPrincipalAuthor
@@ -417,7 +426,7 @@ export default function Versions() {
                                 }
                                 if (art.status === 'ACEPTADO') {
                                     return {
-                                        label: '📤 Subir Versión Corregida',
+                                        label: 'Subir Versión Corregida',
                                         fixedType: 'CORREGIDA',
                                         enabled: isPrincipalAuthor && isCorrectionOpen,
                                         title: !isPrincipalAuthor
@@ -429,7 +438,7 @@ export default function Versions() {
                                 }
                                 if (art.status === 'CON_AVAL_PRESENTACION') {
                                     return {
-                                        label: '📤 Subir Versión Final y Copyright',
+                                        label: 'Subir Versión Final y Copyright',
                                         fixedType: 'FINAL',
                                         enabled: isPrincipalAuthor && isFinalOpen,
                                         title: !isPrincipalAuthor
@@ -466,8 +475,9 @@ export default function Versions() {
                                                     {statusInfo.label}
                                                 </span>
                                                 {phaseDeadline?.date && (
-                                                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
-                                                        📅 {phaseDeadline.label}: {new Date(phaseDeadline.date).toLocaleDateString()}
+                                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                                        <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>{phaseDeadline.label}: {new Date(phaseDeadline.date).toLocaleDateString()}</span>
                                                     </span>
                                                 )}
                                             </div>
@@ -512,9 +522,10 @@ export default function Versions() {
                                                     setSelectedArticleForAssign(art);
                                                     setIsAssignOpen(true);
                                                 }}
-                                                className="shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                                             >
-                                                👥 Asignar / Ver Jurados ({reviews.length}/3)
+                                                <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>Asignar / Ver Jurados ({reviews.length}/3)</span>
                                             </button>
                                         ) : uploadConfig && (
                                             <div className="flex flex-col items-end gap-1 shrink-0">
@@ -526,9 +537,10 @@ export default function Versions() {
                                                             setIsUploadOpen(true);
                                                         }}
                                                         disabled={!uploadConfig.enabled}
-                                                        className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
                                                     >
-                                                        {uploadConfig.label}
+                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>{uploadConfig.label}</span>
                                                     </button>
                                                 </Tooltip>
                                                 {!isPrincipalAuthor && (
@@ -542,8 +554,11 @@ export default function Versions() {
 
                                     {/* Progreso hacia aval de presentación cuando entregó corrección */}
                                     {art.status === 'CORRECCION_ENTREGADA' && (
-                                        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
-                                            ⏳ <strong>Corrección entregada:</strong> en verificación del comité ({endorsementsCount} de 3 avales recibidos; se requieren 2 de 3 para obtener el aval de presentación).
+                                        <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                                            <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            <span>
+                                                <strong>Corrección entregada:</strong> en verificación del comité ({endorsementsCount} de 3 avales recibidos; se requieren 2 de 3 para obtener el aval de presentación).
+                                            </span>
                                         </div>
                                     )}
 
@@ -586,10 +601,13 @@ export default function Versions() {
                                                 ))}
                                             </div>
                                         ) : (
-                                            <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                                                {isAdmin
-                                                    ? '⚠️ El autor aún no ha subido el PDF de la propuesta inicial.'
-                                                    : '⚠️ Aún no has subido el PDF de la propuesta inicial para este artículo.'}
+                                            <p className="flex items-center gap-2 text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                                                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>
+                                                    {isAdmin
+                                                        ? 'El autor aún no ha subido el PDF de la propuesta inicial.'
+                                                        : 'Aún no has subido el PDF de la propuesta inicial para este artículo.'}
+                                                </span>
                                             </p>
                                         )}
                                     </div>
@@ -692,12 +710,14 @@ export default function Versions() {
                                                                                     </span>
                                                                                 )}
                                                                                 {r.is_approved === true ? (
-                                                                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                                                                                        ✓ Aceptado
+                                                                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
+                                                                                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                        <span>Aceptado</span>
                                                                                     </span>
                                                                                 ) : (
-                                                                                    <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
-                                                                                        ✕ Rechazado
+                                                                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
+                                                                                        <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                        <span>Rechazado</span>
                                                                                     </span>
                                                                                 )}
                                                                             </div>
@@ -746,12 +766,14 @@ export default function Versions() {
                                                                         </span>
                                                                     )}
                                                                     {r.is_approved === true ? (
-                                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                                                                            ✓ Aceptado
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
+                                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                            <span>Aceptado</span>
                                                                         </span>
                                                                     ) : r.is_approved === false ? (
-                                                                        <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
-                                                                            ✕ Rechazado
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
+                                                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                            <span>Rechazado</span>
                                                                         </span>
                                                                     ) : null}
                                                                 </div>
@@ -813,18 +835,22 @@ export default function Versions() {
 
                                 const actionButton = needsInitialEval
                                     ? {
-                                          label: '📝 Realizar Evaluación',
+                                          icon: FilePenLine,
+                                          label: 'Realizar Evaluación',
                                           cls: 'bg-brand-500 text-white hover:bg-brand-600 shadow-xs',
                                       }
                                     : needsPresentationReview
                                     ? {
-                                          label: '📥 Revisar Versión Corregida',
+                                          icon: Download,
+                                          label: 'Revisar Versión Corregida',
                                           cls: 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs',
                                       }
                                     : {
-                                          label: '👁️ Ver Detalles y Evaluaciones',
+                                          icon: Eye,
+                                          label: 'Ver Detalles y Evaluaciones',
                                           cls: 'bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100',
                                       };
+                                const ActionIcon = actionButton.icon;
 
                                 return (
                                     <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
@@ -845,7 +871,7 @@ export default function Versions() {
                                                         align="right"
                                                     >
                                                         <span
-                                                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                                                                 isExpired
                                                                     ? 'border-rose-200 bg-rose-50 text-rose-700'
                                                                     : isExpiringSoon
@@ -853,8 +879,22 @@ export default function Versions() {
                                                                     : 'border-gray-200 bg-gray-50 text-gray-600'
                                                             }`}
                                                         >
-                                                            {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
-                                                            {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
+                                                            {isExpired ? (
+                                                                <>
+                                                                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Vencida</span>
+                                                                </>
+                                                            ) : isExpiringSoon ? (
+                                                                <>
+                                                                    <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Vence pronto: {new Date(phaseDeadline.date).toLocaleDateString()}</span>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>{new Date(phaseDeadline.date).toLocaleDateString()}</span>
+                                                                </>
+                                                            )}
                                                         </span>
                                                     </Tooltip>
                                                 )}
@@ -877,9 +917,15 @@ export default function Versions() {
                                                 <div className="flex items-center justify-between">
                                                     <span className="text-gray-600">Evaluación inicial:</span>
                                                     {rev.is_approved === true ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Aprobado</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Aprobado</span>
+                                                        </span>
                                                     ) : rev.is_approved === false ? (
-                                                        <span className="font-semibold text-rose-700">✕ Rechazado</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+                                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Rechazado</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="font-semibold text-amber-700">Pendiente</span>
                                                     )}
@@ -889,7 +935,10 @@ export default function Versions() {
                                                     {rev.presentation_decision === false ? (
                                                         <span className="font-semibold text-rose-700">No avalado</span>
                                                     ) : hasPresentationVote ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Emitido</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Emitido</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="text-gray-400 font-medium">Pendiente</span>
                                                     )}
@@ -897,7 +946,10 @@ export default function Versions() {
                                                 <div className="flex items-center justify-between">
                                                     <span className="text-gray-600">Aval Publicación:</span>
                                                     {rev.publication_endorsement ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Emitido</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Emitido</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
                                                             Post-evento
@@ -912,9 +964,10 @@ export default function Versions() {
                                                 setSelectedReview(rev);
                                                 setIsReviewOpen(true);
                                             }}
-                                            className={`mt-4 w-full rounded-lg py-2 text-xs font-semibold transition ${actionButton.cls}`}
+                                            className={`mt-4 w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${actionButton.cls}`}
                                         >
-                                            {actionButton.label}
+                                            <ActionIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            <span>{actionButton.label}</span>
                                         </button>
                                     </div>
                                 );

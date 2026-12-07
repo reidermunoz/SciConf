@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { Check, Download, FilePenLine, FileText, Hourglass, Lock, X } from 'lucide-react';
 import { submitReviewEvaluation, endorsePresentation, endorsePublication } from '../../api/articleApi';
 import ConfirmActionModal from '../common/ConfirmActionModal';
 import UserAvatar from '../ui/UserAvatar';
+import LoadingButton from '../ui/LoadingButton';
 
 const STATUS_BADGE_MAP = {
     POSTULADO: { label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -229,8 +231,10 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                         </div>
                         <button
                             type="button"
-                            onClick={onClose}
-                            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
+                            onClick={() => !(submittingEval || submittingEndorse) && onClose()}
+                            disabled={submittingEval || submittingEndorse}
+                            aria-label="Cerrar modal"
+                            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             ✕
                         </button>
@@ -247,8 +251,9 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                             </span>
                         )}
                         {activeDeadline?.date && (
-                            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
-                                ⏳ {activeDeadline.label}: {formatDate(activeDeadline.date)}
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>{activeDeadline.label}: {formatDate(activeDeadline.date)}</span>
                             </span>
                         )}
                     </div>
@@ -288,13 +293,23 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                             <h4 className="font-semibold text-gray-800">1. Evaluación Inicial</h4>
                             {hasEvaluated && (
                                 <span
-                                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                         currentReview.is_approved
                                             ? 'bg-emerald-100 text-emerald-800'
                                             : 'bg-rose-100 text-rose-800'
                                     }`}
                                 >
-                                    {currentReview.is_approved ? '✓ Aprobado' : '✕ Rechazado'}
+                                    {currentReview.is_approved ? (
+                                        <>
+                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            <span>Aprobado</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            <span>Rechazado</span>
+                                        </>
+                                    )}
                                 </span>
                             )}
                         </div>
@@ -317,9 +332,10 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                     href={initialVersion.file}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="rounded-lg bg-brand-50 border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                                 >
-                                    📄 Ver / Descargar PDF de Propuesta Inicial
+                                    <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span>Ver / Descargar PDF de Propuesta Inicial</span>
                                 </a>
                             )}
                         </div>
@@ -381,22 +397,30 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                         {/* Botones de decisión o estado en solo lectura */}
                         {!hasEvaluated ? (
                             <div className="mt-4 flex flex-wrap gap-2">
-                                <button
+                                <LoadingButton
                                     type="button"
-                                    disabled={submittingEval}
+                                    loading={submittingEval}
+                                    loadingText="Enviando evaluación..."
                                     onClick={() => handleSubmitDecision(true)}
-                                    className="flex-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 transition disabled:opacity-50"
+                                    icon={Check}
+                                    variant="success"
+                                    size="md"
+                                    className="flex-1 font-semibold"
                                 >
-                                    {submittingEval ? 'Guardando...' : '✓ Aceptar Artículo'}
-                                </button>
-                                <button
+                                    Aceptar Artículo
+                                </LoadingButton>
+                                <LoadingButton
                                     type="button"
-                                    disabled={submittingEval}
+                                    loading={submittingEval}
+                                    loadingText="Enviando evaluación..."
                                     onClick={() => handleSubmitDecision(false)}
-                                    className="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition disabled:opacity-50"
+                                    icon={X}
+                                    variant="danger"
+                                    size="md"
+                                    className="flex-1 font-semibold"
                                 >
-                                    {submittingEval ? 'Guardando...' : '✕ Rechazar Artículo'}
-                                </button>
+                                    Rechazar Artículo
+                                </LoadingButton>
                             </div>
                         ) : (
                             <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-3.5">
@@ -441,13 +465,23 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                                                 </span>
                                                             )}
                                                             <span
-                                                                className={`rounded-full px-2 py-0.5 font-semibold ${
+                                                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
                                                                     peer.is_approved
                                                                         ? 'bg-emerald-100 text-emerald-700'
                                                                         : 'bg-rose-100 text-rose-700'
                                                                 }`}
                                                             >
-                                                                {peer.is_approved ? '✓ Aprobado' : '✕ Rechazado'}
+                                                                {peer.is_approved ? (
+                                                                    <>
+                                                                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                        <span>Aprobado</span>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                        <span>Rechazado</span>
+                                                                    </>
+                                                                )}
                                                             </span>
                                                         </div>
                                                     </div>
@@ -487,7 +521,7 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
 
                                 {!canEndorsePresentation ? (
                                     <div className="mt-3 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
-                                        <span>🔒</span>
+                                        <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
                                         <span>
                                             Disponible cuando el artículo sea ACEPTADO y el autor suba su versión corregida
                                         </span>
@@ -504,9 +538,10 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                                     href={correctedVersion.file}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                    className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                                                 >
-                                                    📥 Descargar PDF Versión Corregida
+                                                    <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Descargar PDF Versión Corregida</span>
                                                 </a>
                                             )}
                                         </div>
@@ -515,33 +550,51 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                             <div className="flex items-center justify-between">
                                                 <span className="text-xs text-gray-500">Tu decisión registrada:</span>
                                                 <span
-                                                    className={`rounded-md px-3 py-1 text-xs font-semibold ${
+                                                    className={`inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold ${
                                                         presentationApproved
                                                             ? 'bg-emerald-100 text-emerald-800'
                                                             : 'bg-rose-100 text-rose-800'
                                                     }`}
                                                 >
-                                                    {presentationApproved ? '✓ Aval emitido' : '✕ Corrección no avalada'}
+                                                    {presentationApproved ? (
+                                                        <>
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Aval emitido</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Corrección no avalada</span>
+                                                        </>
+                                                    )}
                                                 </span>
                                             </div>
                                         ) : (
                                             <div className="flex flex-wrap gap-2">
-                                                <button
+                                                <LoadingButton
                                                     type="button"
-                                                    disabled={submittingEndorse}
+                                                    loading={submittingEndorse}
+                                                    loadingText="Procesando..."
                                                     onClick={() => handlePresentationDecision(true)}
-                                                    className="flex-1 rounded-lg bg-brand-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-600 transition disabled:opacity-50"
+                                                    icon={Check}
+                                                    variant="primary"
+                                                    size="sm"
+                                                    className="flex-1"
                                                 >
-                                                    {submittingEndorse ? 'Guardando...' : '✓ Emitir Aval'}
-                                                </button>
-                                                <button
+                                                    Emitir Aval
+                                                </LoadingButton>
+                                                <LoadingButton
                                                     type="button"
-                                                    disabled={submittingEndorse}
+                                                    loading={submittingEndorse}
+                                                    loadingText="Procesando..."
                                                     onClick={() => handlePresentationDecision(false)}
-                                                    className="flex-1 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
+                                                    icon={X}
+                                                    variant="rose-soft"
+                                                    size="sm"
+                                                    className="flex-1"
                                                 >
-                                                    {submittingEndorse ? 'Guardando...' : '✕ No Avalar Corrección'}
-                                                </button>
+                                                    No Avalar Corrección
+                                                </LoadingButton>
                                             </div>
                                         )}
                                     </div>
@@ -565,8 +618,9 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                 {articleStatus === 'CON_AVAL_PUBLICACION' ? (
                                     <div className="mt-3 flex flex-col gap-2.5">
                                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                                            <span className="font-semibold">
-                                                ✓ Aval de publicación emitido
+                                            <span className="inline-flex items-center gap-1.5 font-semibold">
+                                                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>Aval de publicación emitido</span>
                                             </span>
                                             <span>
                                                 Aprobado por: <strong>{currentReview.publication_endorsed_by || 'Comité Científico'}</strong>
@@ -579,9 +633,10 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                                         href={finalVersion.file}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
-                                                        className="rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                        className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                                                     >
-                                                        📄 PDF Versión Final
+                                                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>PDF Versión Final</span>
                                                     </a>
                                                 )}
                                                 {finalVersion.copyright_file && (
@@ -589,9 +644,10 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                                         href={finalVersion.copyright_file}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
-                                                        className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
+                                                        className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
                                                     >
-                                                        📝 PDF Copyright Firmado
+                                                        <FilePenLine className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>PDF Copyright Firmado</span>
                                                     </a>
                                                 )}
                                             </div>
@@ -608,32 +664,38 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                                                     href={finalVersion.file}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                    className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                                                 >
-                                                    📄 PDF Versión Final
+                                                    <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>PDF Versión Final</span>
                                                 </a>
                                                 <a
                                                     href={finalVersion.copyright_file}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
+                                                    className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
                                                 >
-                                                    📝 PDF Copyright Firmado
+                                                    <FilePenLine className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>PDF Copyright Firmado</span>
                                                 </a>
                                             </div>
                                         </div>
-                                        <button
+                                        <LoadingButton
                                             type="button"
-                                            disabled={submittingEndorse}
+                                            loading={submittingEndorse}
+                                            loadingText="Procesando..."
                                             onClick={handlePublicationEndorse}
-                                            className="w-full rounded-lg bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 transition disabled:opacity-50"
+                                            icon={Check}
+                                            variant="purple"
+                                            size="sm"
+                                            className="w-full"
                                         >
-                                            {submittingEndorse ? 'Procesando...' : '✓ Emitir Aval de Publicación'}
-                                        </button>
+                                            Emitir Aval de Publicación
+                                        </LoadingButton>
                                     </div>
                                 ) : (
                                     <div className="mt-3 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
-                                        <span>🔒</span>
+                                        <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
                                         <span>
                                             Se habilitará cuando el artículo cuente con aval de presentación y el autor suba la versión final y el copyright firmado.
                                         </span>
@@ -649,7 +711,8 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 transition"
+                        disabled={submittingEval || submittingEndorse}
+                        className="h-10 rounded-lg bg-gray-100 px-4 text-sm font-medium text-gray-700 hover:bg-gray-200 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Cerrar
                     </button>
@@ -664,6 +727,7 @@ export default function ReviewModal({ isOpen, onClose, review, deadlines = null,
                 title={confirmConfig?.title}
                 message={confirmConfig?.message}
                 confirmText="Confirmar y enviar"
+                loadingText={pendingConfirm?.type === 'evaluation' ? 'Enviando evaluación...' : 'Procesando...'}
                 loading={submittingEval || submittingEndorse}
             />
         </div>

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { AlertTriangle } from 'lucide-react';
 import { disableArticle } from '../../api/articleApi';
 import ConfirmActionModal from '../common/ConfirmActionModal';
+import LoadingButton from '../ui/LoadingButton';
 
 export default function DisableArticleModal({ isOpen, onClose, onUpdated, article }) {
     const [reason, setReason] = useState(article?.deactivation_reason || '');
@@ -67,7 +69,10 @@ export default function DisableArticleModal({ isOpen, onClose, onUpdated, articl
                     {isCurrentlyActive ? (
                         <>
                             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                                <p className="font-semibold">⚠️ Advertencia: acción irreversible</p>
+                                <p className="flex items-center gap-1.5 font-semibold">
+                                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span>Advertencia: acción irreversible</span>
+                                </p>
                                 <p className="mt-1">
                                     Al deshabilitar este artículo, se retirará permanentemente de las consultas y de la agenda de la conferencia.
                                 </p>
@@ -79,10 +84,11 @@ export default function DisableArticleModal({ isOpen, onClose, onUpdated, articl
                                 <textarea
                                     required
                                     rows={3}
+                                    disabled={loading}
                                     value={reason}
                                     onChange={(e) => setReason(e.target.value)}
                                     placeholder="Indique el motivo (ej. fuera de plazo, formato no válido, etc.)"
-                                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
+                                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                 />
                             </div>
                         </>
@@ -96,25 +102,19 @@ export default function DisableArticleModal({ isOpen, onClose, onUpdated, articl
                             type="button"
                             onClick={onClose}
                             disabled={loading}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition"
+                            className="h-10 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={loading}
-                            className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50 ${
-                                isCurrentlyActive
-                                    ? 'bg-red-600 hover:bg-red-700'
-                                    : 'bg-green-600 hover:bg-green-700'
-                            }`}
+                            loading={loading}
+                            loadingText="Procesando..."
+                            variant={isCurrentlyActive ? 'danger' : 'success'}
+                            size="md"
                         >
-                            {loading
-                                ? 'Procesando...'
-                                : isCurrentlyActive
-                                ? 'Deshabilitar Artículo'
-                                : 'Habilitar Artículo'}
-                        </button>
+                            {isCurrentlyActive ? 'Deshabilitar Artículo' : 'Habilitar Artículo'}
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

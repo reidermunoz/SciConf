@@ -1,3 +1,4 @@
+import { Lock } from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import UserAvatar from '../ui/UserAvatar';
 
@@ -269,8 +270,9 @@ export default function ArticleDetailModal({ isOpen, onClose, article }) {
                                             </div>
 
                                             {isPeerHidden ? (
-                                                <p className="mt-1.5 text-[11px] text-gray-500">
-                                                    🔒 Evaluación oculta hasta que envíes tu propia evaluación inicial.
+                                                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-500">
+                                                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Evaluación oculta hasta que envíes tu propia evaluación inicial.</span>
                                                 </p>
                                             ) : (
                                                 <>

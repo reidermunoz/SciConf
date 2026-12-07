@@ -1,5 +1,29 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
+import {
+    AlertTriangle,
+    Building2,
+    Calendar,
+    CalendarDays,
+    CheckCircle2,
+    Clock,
+    FileText,
+    Mail,
+    Megaphone,
+    Mic,
+    Pencil,
+    Plus,
+    RefreshCw,
+    Settings,
+    Sparkles,
+    Star,
+    Sun,
+    Sunset,
+    Timer,
+    Trash2,
+    Utensils,
+    X,
+} from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import { THEMATIC_LINES } from '../../api/articleApi';
 import {
@@ -20,6 +44,7 @@ import SlotModal from '../../components/agenda/SlotModal';
 import { AgendaSkeleton } from '../../components/ui/Skeletons';
 import UserAvatar from '../../components/ui/UserAvatar';
 import Tooltip from '../../components/ui/Tooltip';
+import LoadingButton from '../../components/ui/LoadingButton';
 
 const formatTime = (timeStr) => {
     if (!timeStr) return '';
@@ -96,6 +121,7 @@ export default function Agenda() {
     const [loadedRole, setLoadedRole] = useState(null);
     const requestIdRef = useRef(0);
     const [actionLoading, setActionLoading] = useState(false);
+    const [activeAction, setActiveAction] = useState(null);
 
     // Día seleccionado en pestañas y filtros
     const [selectedDay, setSelectedDay] = useState('');
@@ -120,6 +146,7 @@ export default function Agenda() {
         title: '',
         message: '',
         confirmText: 'Confirmar',
+        loadingText: 'Procesando...',
         variant: 'warning',
         onConfirm: null,
     });
@@ -230,8 +257,11 @@ export default function Agenda() {
                         <p>
                             Estás a punto de <strong>{actionDescription}</strong> mientras la agenda se encuentra en estado <strong>Publicada</strong>.
                         </p>
-                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-                            📧 Al guardar este cambio, el sistema enviará una notificación automática por correo electrónico a los autores y coautores afectados.
+                        <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                            <Mail className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                                Al guardar este cambio, el sistema enviará una notificación automática por correo electrónico a los autores y coautores afectados.
+                            </span>
                         </p>
                     </div>
                 ),
@@ -303,8 +333,11 @@ export default function Agenda() {
                         ¿Estás seguro de eliminar la sesión <strong>{session.title}</strong> ({session.thematic_line}) en <strong>{session.room_name}</strong>?
                     </p>
                     {hasSlots && (
-                        <p className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
-                            ⚠️ Esta sesión tiene {session.slots.length} ponencia(s) asignadas que volverán al panel de artículos pendientes de programar.
+                        <p className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                                Esta sesión tiene {session.slots.length} ponencia(s) asignadas que volverán al panel de artículos pendientes de programar.
+                            </span>
                         </p>
                     )}
                 </div>
@@ -393,8 +426,11 @@ export default function Agenda() {
                         El artículo volverá al listado de artículos pendientes de programar.
                     </p>
                     {isPublished && (
-                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-                            📧 Dado que la agenda ya está PUBLICADA, se enviará una notificación por correo a los autores informando el cambio.
+                        <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                            <Mail className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                                Dado que la agenda ya está PUBLICADA, se enviará una notificación por correo a los autores informando el cambio.
+                            </span>
                         </p>
                     )}
                 </div>
@@ -428,16 +464,21 @@ export default function Agenda() {
                         El sistema generará una propuesta inicial de agenda en estado <strong>Borrador</strong> agrupando los artículos con aval por línea temática y distribuyéndolos en los días, salas activas y franjas horarias disponibles (respetando el bloque de almuerzo y evitando cruces de autores).
                     </p>
                     {sessions.length > 0 && (
-                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-                            ⚠️ Esta acción reemplazará las sesiones y asignaciones actuales por la nueva propuesta automática en estado Borrador.
+                        <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                                Esta acción reemplazará las sesiones y asignaciones actuales por la nueva propuesta automática en estado Borrador.
+                            </span>
                         </p>
                     )}
                 </div>
             ),
             confirmText: 'Generar propuesta automática',
+            loadingText: 'Generando...',
             variant: 'warning',
             onConfirm: async () => {
                 setActionLoading(true);
+                setActiveAction('auto-generate');
                 try {
                     const res = await autoGenerateAgenda();
                     toast.success(res.data?.message || 'Propuesta automática generada');
@@ -449,6 +490,7 @@ export default function Agenda() {
                     );
                 } finally {
                     setActionLoading(false);
+                    setActiveAction(null);
                 }
             },
         });
@@ -464,15 +506,20 @@ export default function Agenda() {
                     <p>
                         ¿Confirmas que deseas cambiar el estado de la agenda a <strong>PUBLICADA</strong>?
                     </p>
-                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900">
-                        📢 La programación será visible inmediatamente para todos los autores y se enviarán notificaciones por correo electrónico con la fecha, sala y hora asignada a cada ponencia.
+                    <p className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900">
+                        <Megaphone className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                            La programación será visible inmediatamente para todos los autores y se enviarán notificaciones por correo electrónico con la fecha, sala y hora asignada a cada ponencia.
+                        </span>
                     </p>
                 </div>
             ),
             confirmText: 'Publicar Agenda y Notificar',
+            loadingText: 'Publicando...',
             variant: 'warning',
             onConfirm: async () => {
                 setActionLoading(true);
+                setActiveAction('publish');
                 try {
                     const res = await publishAgenda();
                     toast.success(res.data?.message || 'Agenda publicada exitosamente');
@@ -482,6 +529,7 @@ export default function Agenda() {
                     toast.error(extractErrorMessage(err, 'No se pudo publicar la agenda.'));
                 } finally {
                     setActionLoading(false);
+                    setActiveAction(null);
                 }
             },
         });
@@ -558,8 +606,8 @@ export default function Agenda() {
     return (
         <div className="flex flex-col gap-6 transition-opacity duration-200">
             {/* Cabecera persistente desde el primer instante */}
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
+                <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2.5">
                         <h2 className="text-2xl font-bold text-gray-800">
                             Agenda de la Conferencia
@@ -582,89 +630,106 @@ export default function Agenda() {
                             </span>
                         )}
                         {!loading && !canManageAgenda && isPublished && myPresentationsCount > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                                ⭐ Tienes {myPresentationsCount} ponencia(s) programada(s)
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+                                <Star className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Tienes {myPresentationsCount} ponencia(s) programada(s)</span>
                             </span>
                         )}
                     </div>
 
                     {loading || showDraftBanner ? (
-                        <p className="mt-1 text-sm text-gray-500">
+                        <p className="mt-1.5 text-sm text-gray-500">
                             Consulta los horarios, salas y sesiones temáticas de presentación de ponencias.
                         </p>
                     ) : (
-                        <p className="mt-1 text-sm text-gray-500">
-                            Fechas:{' '}
-                            <strong>
-                                {hasDatesDefined
-                                    ? `${config.start_date} a ${config.end_date}`
-                                    : 'Sin definir'}
-                            </strong>{' '}
-                            · Jornada:{' '}
-                            <strong>
-                                {hasDailyTimeDefined
-                                    ? `${formatTime(config.daily_start_time)} - ${formatTime(config.daily_end_time)}`
-                                    : 'Sin definir'}
-                            </strong>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                <span>Fechas:</span>
+                                <strong className="font-semibold text-slate-800">
+                                    {hasDatesDefined
+                                        ? `${config.start_date} a ${config.end_date}`
+                                        : 'Sin definir'}
+                                </strong>
+                            </span>
+
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1">
+                                <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                <span>Jornada:</span>
+                                <strong className="font-semibold text-slate-800">
+                                    {hasDailyTimeDefined
+                                        ? `${formatTime(config.daily_start_time)} - ${formatTime(config.daily_end_time)}`
+                                        : 'Sin definir'}
+                                </strong>
+                            </span>
+
                             {hasLunchTimeDefined && (
-                                <>
-                                    {' '}
-                                    · Almuerzo: <strong>{lunchStart} - {lunchEnd}</strong>
-                                </>
-                            )}{' '}
-                            · Duración por ponencia: <strong>{config?.presentation_duration_minutes || 45} min</strong>
+                                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1">
+                                    <Utensils className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                    <span>Almuerzo:</span>
+                                    <strong className="font-semibold text-slate-800">
+                                        {lunchStart} - {lunchEnd}
+                                    </strong>
+                                </span>
+                            )}
+
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1">
+                                <Timer className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                <span>Ponencia:</span>
+                                <strong className="font-semibold text-slate-800">
+                                    {config?.presentation_duration_minutes || 45} min
+                                </strong>
+                            </span>
+
                             {config?.published_at && (
-                                <span className="ml-2 text-xs text-gray-400">
+                                <span className="whitespace-nowrap text-[11px] text-slate-400">
                                     (Publicada el {new Date(config.published_at).toLocaleString()})
                                 </span>
                             )}
-                        </p>
+                        </div>
                     )}
                 </div>
 
                 {/* Botones de Acción (visibles desde el inicio) */}
-                <div className="flex flex-wrap items-center gap-2">
-                    <Tooltip
-                        text="Actualizar agenda"
-                        position="bottom"
-                        align={canManageAgenda ? 'center' : 'right'}
-                    >
-                        <button
-                            type="button"
-                            onClick={() => fetchOverview(true)}
-                            disabled={loading || actionLoading}
-                            aria-label="Actualizar agenda"
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
-                        >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
-                            <span>Actualizar</span>
-                        </button>
-                    </Tooltip>
-
-                    {canManageAgenda && (
-                        <>
+                <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
+                    {/* Fila superior: Control y configuración */}
+                    <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2">
+                        {canManageAgenda && (
                             <button
                                 type="button"
                                 onClick={() => setIsConfigOpen(true)}
                                 disabled={loading || actionLoading}
-                                className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-xs font-medium leading-none whitespace-nowrap text-gray-700 shadow-xs transition-colors cursor-pointer hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                ⚙️ Horarios, Almuerzo y Salas
+                                <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Horarios, Almuerzo y Salas</span>
                             </button>
+                        )}
 
+                        <Tooltip
+                            text="Actualizar agenda"
+                            position="bottom"
+                            align="right"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => fetchOverview(true)}
+                                disabled={loading || actionLoading}
+                                aria-label="Actualizar agenda"
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-xs font-medium leading-none whitespace-nowrap text-gray-700 shadow-xs transition-colors cursor-pointer hover:bg-gray-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                                <RefreshCw
+                                    className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                                    aria-hidden="true"
+                                />
+                                <span>Actualizar</span>
+                            </button>
+                        </Tooltip>
+                    </div>
+
+                    {/* Fila inferior: Flujo de armado y publicación */}
+                    {canManageAgenda && (
+                        <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2">
                             <Tooltip
                                 text={
                                     activeRooms.length === 0
@@ -676,19 +741,23 @@ export default function Agenda() {
                                 position="bottom"
                                 align="center"
                             >
-                                <button
+                                <LoadingButton
                                     type="button"
                                     onClick={handleAutoGenerateClick}
+                                    loading={activeAction === 'auto-generate'}
+                                    loadingText="Generando..."
                                     disabled={
                                         loading ||
                                         actionLoading ||
                                         activeRooms.length === 0 ||
                                         eligibleArticles.length === 0
                                     }
-                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                    icon={Sparkles}
+                                    variant="indigo-soft"
+                                    size="header"
                                 >
-                                    ✨ Sugerir Agenda Automática
-                                </button>
+                                    Sugerir Agenda Automática
+                                </LoadingButton>
                             </Tooltip>
 
                             <Tooltip
@@ -704,9 +773,10 @@ export default function Agenda() {
                                     type="button"
                                     onClick={() => handleOpenCreateSession()}
                                     disabled={loading || actionLoading || activeRooms.length === 0}
-                                    className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-medium leading-none whitespace-nowrap text-brand-700 transition-colors cursor-pointer hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    + Nueva Sesión
+                                    <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span>Nueva Sesión</span>
                                 </button>
                             </Tooltip>
 
@@ -719,16 +789,20 @@ export default function Agenda() {
                                 position="bottom"
                                 align="right"
                             >
-                                <button
+                                <LoadingButton
                                     type="button"
                                     onClick={handlePublishClick}
+                                    loading={activeAction === 'publish'}
+                                    loadingText="Publicando..."
                                     disabled={loading || actionLoading || !canPublishAgenda}
-                                    className="rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                    icon={Megaphone}
+                                    variant="success"
+                                    size="header"
                                 >
-                                    📢 Publicar Agenda
-                                </button>
+                                    Publicar Agenda
+                                </LoadingButton>
                             </Tooltip>
-                        </>
+                        </div>
                     )}
                 </div>
             </div>
@@ -737,8 +811,8 @@ export default function Agenda() {
                 <AgendaSkeleton />
             ) : showDraftBanner ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-10 text-center shadow-xs">
-                    <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-amber-100 text-2xl">
-                        🗓️
+                    <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                        <CalendarDays className="w-7 h-7 shrink-0" aria-hidden="true" />
                     </div>
                     <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
                         ESTADO: EN ELABORACIÓN (BORRADOR)
@@ -792,8 +866,9 @@ export default function Agenda() {
                             })}
                         </div>
                     ) : (
-                        <div className="flex items-center gap-2 text-xs font-medium text-gray-500">
-                            <span>📅 Configura las fechas del evento para ver los días</span>
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+                            <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Configura las fechas del evento para ver los días</span>
                         </div>
                     )}
 
@@ -854,8 +929,9 @@ export default function Agenda() {
                     <aside className="xl:col-span-4 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs h-fit">
                         <div className="flex items-center justify-between border-b pb-3">
                             <div>
-                                <h3 className="text-sm font-bold text-gray-800">
-                                    📄 Artículos con Aval Pendientes
+                                <h3 className="inline-flex items-center gap-2 text-sm font-bold text-gray-800">
+                                    <FileText className="w-5 h-5 shrink-0" aria-hidden="true" />
+                                    <span>Artículos con Aval Pendientes</span>
                                 </h3>
                                 <p className="text-[11px] text-gray-500">
                                     Elegibles para programar ({eligibleArticles.length} pendiente(s))
@@ -879,11 +955,16 @@ export default function Agenda() {
                         <div className="flex max-h-[540px] flex-col gap-2.5 overflow-y-auto pr-1">
                             {filteredEligibleArticles.length === 0 ? (
                                 <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-xs text-gray-500">
-                                    {totalEligibleCount === 0
-                                        ? 'Aún no hay artículos con aval de presentación listos para programar'
-                                        : eligibleArticles.length === 0
-                                        ? '🎉 Todos los artículos con aval ya están programados en la agenda.'
-                                        : 'No se encontraron artículos pendientes con los criterios de búsqueda.'}
+                                    {totalEligibleCount === 0 ? (
+                                        'Aún no hay artículos con aval de presentación listos para programar'
+                                    ) : eligibleArticles.length === 0 ? (
+                                        <span className="inline-flex items-center justify-center gap-1.5">
+                                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                                            <span>Todos los artículos con aval ya están programados en la agenda.</span>
+                                        </span>
+                                    ) : (
+                                        'No se encontraron artículos pendientes con los criterios de búsqueda.'
+                                    )}
                                 </div>
                             ) : (
                                 filteredEligibleArticles.map((art) => {
@@ -934,9 +1015,10 @@ export default function Agenda() {
                                                 <button
                                                     type="button"
                                                     onClick={() => handleOpenAssignSlot(null, art)}
-                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-100 transition"
                                                 >
-                                                    📅 Programar en sesión
+                                                    <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Programar en sesión</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -999,8 +1081,9 @@ export default function Agenda() {
                                             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-2.5">
                                                 <div>
                                                     <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-800">
-                                                            🕒 {formatTime(sess.start_time)} - {formatTime(sess.end_time)}
+                                                        <span className="inline-flex items-center gap-1.5 rounded bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-800">
+                                                            <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                            <span>{formatTime(sess.start_time)} - {formatTime(sess.end_time)}</span>
                                                         </span>
                                                         <span
                                                             className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${themeStyle.badge}`}
@@ -1028,18 +1111,20 @@ export default function Agenda() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleOpenEditSession(sess)}
-                                                                className="rounded-lg p-1 text-xs text-blue-600 hover:bg-blue-50"
+                                                                aria-label="Editar sesión"
+                                                                className="inline-flex items-center justify-center rounded-lg p-1.5 text-xs text-blue-600 hover:bg-blue-50"
                                                             >
-                                                                ✏️
+                                                                <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
                                                             </button>
                                                         </Tooltip>
                                                         <Tooltip text="Eliminar sesión" position="top" align="right">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleDeleteSession(sess)}
-                                                                className="rounded-lg p-1 text-xs text-rose-600 hover:bg-rose-50"
+                                                                aria-label="Eliminar sesión"
+                                                                className="inline-flex items-center justify-center rounded-lg p-1.5 text-xs text-rose-600 hover:bg-rose-50"
                                                             >
-                                                                🗑️
+                                                                <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                                                             </button>
                                                         </Tooltip>
                                                     </div>
@@ -1074,7 +1159,8 @@ export default function Agenda() {
                                                                                 data-testid="my-presentation-badge"
                                                                                 className="inline-flex items-center gap-1 rounded-full bg-brand-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                                                                             >
-                                                                                ⭐ Mi Ponencia
+                                                                                <Star className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                <span>Mi Ponencia</span>
                                                                             </span>
                                                                         )}
                                                                     </div>
@@ -1087,18 +1173,20 @@ export default function Agenda() {
                                                                                     onClick={() =>
                                                                                         handleOpenEditSlot(slot, sess)
                                                                                     }
-                                                                                    className="rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-100/60"
+                                                                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-100/60"
                                                                                 >
-                                                                                    ✏️ Editar
+                                                                                    <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                    <span>Editar</span>
                                                                                 </button>
                                                                             </Tooltip>
                                                                             <Tooltip text="Eliminar asignación" position="top" align="right">
                                                                                 <button
                                                                                     type="button"
                                                                                     onClick={() => handleDeleteSlot(slot)}
-                                                                                    className="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-100/60"
+                                                                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-100/60"
                                                                                 >
-                                                                                    ✕ Quitar
+                                                                                    <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                    <span>Quitar</span>
                                                                                 </button>
                                                                             </Tooltip>
                                                                         </div>
@@ -1119,11 +1207,14 @@ export default function Agenda() {
                                                                         size="xs"
                                                                         variant="brand"
                                                                     />
-                                                                    <span>
-                                                                        🎤 Ponente:{' '}
-                                                                        <strong className="text-gray-800">
-                                                                            {slot.presenter || slot.author_name}
-                                                                        </strong>
+                                                                    <span className="inline-flex items-center gap-1">
+                                                                        <Mic className="w-3.5 h-3.5 shrink-0 text-gray-500" aria-hidden="true" />
+                                                                        <span>
+                                                                            Ponente:{' '}
+                                                                            <strong className="text-gray-800">
+                                                                                {slot.presenter || slot.author_name}
+                                                                            </strong>
+                                                                        </span>
                                                                     </span>
                                                                 </div>
                                                                 {slot.coauthors?.length > 0 && (
@@ -1151,8 +1242,9 @@ export default function Agenda() {
                                         {/* Encabezado de la Sala */}
                                         <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-4 py-3">
                                             <div>
-                                                <h3 className="text-sm font-bold text-gray-800">
-                                                    🏛️ {room.name}
+                                                <h3 className="inline-flex items-center gap-2 text-sm font-bold text-gray-800">
+                                                    <Building2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+                                                    <span>{room.name}</span>
                                                 </h3>
                                                 <p className="text-[11px] text-gray-500">
                                                     Capacidad: {room.capacity} asistentes · {roomSessions.length} sesión(es)
@@ -1172,8 +1264,9 @@ export default function Agenda() {
                                         <div className="flex flex-col gap-3 p-4">
                                             {/* Franja de la Mañana */}
                                             <div className="flex flex-col gap-2.5">
-                                                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                                                    ☀️ Franja Mañana ({formatTime(config?.daily_start_time)} - {lunchStart})
+                                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                                                    <Sun className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Franja Mañana ({formatTime(config?.daily_start_time)} - {lunchStart})</span>
                                                 </span>
                                                 {morningSessions.length === 0 ? (
                                                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/50 p-4 text-center text-xs text-gray-400">
@@ -1190,7 +1283,8 @@ export default function Agenda() {
                                                 className="my-1 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900"
                                             >
                                                 <div className="flex items-center gap-2 font-semibold">
-                                                    <span>🍽️ Receso de Almuerzo</span>
+                                                    <Utensils className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Receso de Almuerzo</span>
                                                 </div>
                                                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                                                     {lunchStart} - {lunchEnd}
@@ -1199,8 +1293,9 @@ export default function Agenda() {
 
                                             {/* Franja de la Tarde */}
                                             <div className="flex flex-col gap-2.5">
-                                                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                                                    🌇 Franja Tarde ({lunchEnd} - {formatTime(config?.daily_end_time)})
+                                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                                                    <Sunset className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                    <span>Franja Tarde ({lunchEnd} - {formatTime(config?.daily_end_time)})</span>
                                                 </span>
                                                 {afternoonSessions.length === 0 ? (
                                                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/50 p-4 text-center text-xs text-gray-400">
@@ -1264,11 +1359,12 @@ export default function Agenda() {
 
             <ConfirmActionModal
                 isOpen={confirmModal.isOpen}
-                onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+                onClose={() => !actionLoading && setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
                 onConfirm={confirmModal.onConfirm}
                 title={confirmModal.title}
                 message={confirmModal.message}
                 confirmText={confirmModal.confirmText}
+                loadingText={confirmModal.loadingText || 'Procesando...'}
                 variant={confirmModal.variant}
                 loading={actionLoading}
             />

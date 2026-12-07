@@ -1,11 +1,15 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { Building2, Clock, Sun, Utensils } from 'lucide-react';
 import {
     saveAgendaConfig,
     createRoom,
     updateRoom,
     deleteRoom,
 } from '../../api/agendaApi';
+import PickerInput from '../ui/PickerInput';
+import Tooltip from '../ui/Tooltip';
+import LoadingButton from '../ui/LoadingButton';
 
 const formatTimeForInput = (timeStr, fallback = '08:00') => {
     if (!timeStr) return fallback;
@@ -187,13 +191,17 @@ export default function ScheduleConfigModal({
                             Define los días de la conferencia, franja diaria, bloque de almuerzo y salas paralelas.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                    >
-                        ✕
-                    </button>
+                    <Tooltip text="Cerrar modal" position="bottom" align="right">
+                        <button
+                            type="button"
+                            onClick={() => !(savingConfig || roomLoading) && onClose()}
+                            disabled={savingConfig || roomLoading}
+                            aria-label="Cerrar modal"
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            ✕
+                        </button>
+                    </Tooltip>
                 </div>
 
                 {/* Pestañas internas */}
@@ -201,24 +209,26 @@ export default function ScheduleConfigModal({
                     <button
                         type="button"
                         onClick={() => setActiveTab('schedule')}
-                        className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
                             activeTab === 'schedule'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        🕒 Fechas, Jornada y Almuerzo
+                        <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Fechas, Jornada y Almuerzo</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setActiveTab('rooms')}
-                        className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
                             activeTab === 'rooms'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        🏛️ Salas en Paralelo ({rooms.length})
+                        <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Salas en Paralelo ({rooms.length})</span>
                     </button>
                 </div>
 
@@ -229,95 +239,99 @@ export default function ScheduleConfigModal({
                                 <label className="mb-1 block text-xs font-semibold text-gray-700">
                                     Fecha de inicio de conferencia *
                                 </label>
-                                <input
+                                <PickerInput
                                     type="date"
                                     required
+                                    disabled={savingConfig}
                                     value={form.start_date}
                                     onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                                 />
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-gray-700">
                                     Fecha de fin de conferencia *
                                 </label>
-                                <input
+                                <PickerInput
                                     type="date"
                                     required
+                                    disabled={savingConfig}
                                     value={form.end_date}
                                     onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                                    className="h-10 w-full rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
                                 />
                             </div>
                         </div>
 
                         <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5">
-                            <p className="mb-2.5 text-xs font-semibold text-gray-700">
-                                ☀️ Jornada Diaria de Ponencias
+                            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                                <Sun className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Jornada Diaria de Ponencias</span>
                             </p>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
                                     <label className="mb-1 block text-xs text-gray-600">
                                         Hora inicio de jornada *
                                     </label>
-                                    <input
+                                    <PickerInput
                                         type="time"
                                         required
+                                        disabled={savingConfig}
                                         value={form.daily_start_time}
                                         onChange={(e) =>
                                             setForm({ ...form, daily_start_time: e.target.value })
                                         }
-                                        className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs outline-none focus:border-brand-500"
                                     />
                                 </div>
                                 <div>
                                     <label className="mb-1 block text-xs text-gray-600">
                                         Hora fin de jornada *
                                     </label>
-                                    <input
+                                    <PickerInput
                                         type="time"
                                         required
+                                        disabled={savingConfig}
                                         value={form.daily_end_time}
                                         onChange={(e) =>
                                             setForm({ ...form, daily_end_time: e.target.value })
                                         }
-                                        className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs outline-none focus:border-brand-500"
                                     />
                                 </div>
                             </div>
                         </div>
 
                         <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                            <p className="mb-2.5 text-xs font-semibold text-amber-900">
-                                🍽️ Franja de Almuerzo (Bloque protegido sin ponencias)
+                            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                                <Utensils className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Franja de Almuerzo (Bloque protegido sin ponencias)</span>
                             </p>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
                                     <label className="mb-1 block text-xs text-amber-800">
                                         Inicio de almuerzo *
                                     </label>
-                                    <input
+                                    <PickerInput
                                         type="time"
                                         required
+                                        disabled={savingConfig}
                                         value={form.lunch_start_time}
                                         onChange={(e) =>
                                             setForm({ ...form, lunch_start_time: e.target.value })
                                         }
-                                        className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 text-xs outline-none focus:border-brand-500"
+                                        className="border-amber-300"
                                     />
                                 </div>
                                 <div>
                                     <label className="mb-1 block text-xs text-amber-800">
                                         Fin de almuerzo *
                                     </label>
-                                    <input
+                                    <PickerInput
                                         type="time"
                                         required
+                                        disabled={savingConfig}
                                         value={form.lunch_end_time}
                                         onChange={(e) =>
                                             setForm({ ...form, lunch_end_time: e.target.value })
                                         }
-                                        className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 text-xs outline-none focus:border-brand-500"
+                                        className="border-amber-300"
                                     />
                                 </div>
                             </div>
@@ -332,6 +346,7 @@ export default function ScheduleConfigModal({
                                 min={10}
                                 max={240}
                                 required
+                                disabled={savingConfig}
                                 value={form.presentation_duration_minutes}
                                 onChange={(e) =>
                                     setForm({
@@ -339,7 +354,7 @@ export default function ScheduleConfigModal({
                                         presentation_duration_minutes: e.target.value,
                                     })
                                 }
-                                className="h-10 w-full max-w-xs rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                className="h-10 w-full max-w-xs rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             />
                             <p className="mt-1 text-[11px] text-gray-500">
                                 Se usa como referencia al sugerir horarios y en la generación automática (ej. 45 min).
@@ -351,17 +366,20 @@ export default function ScheduleConfigModal({
                                 type="button"
                                 onClick={onClose}
                                 disabled={savingConfig}
-                                className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                className="h-10 rounded-lg border border-gray-300 px-4 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                Cerrar
+                                Cancelar
                             </button>
-                            <button
+                            <LoadingButton
                                 type="submit"
-                                disabled={savingConfig}
-                                className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                                loading={savingConfig}
+                                loadingText="Guardando..."
+                                variant="primary"
+                                size="md"
+                                className="text-xs font-semibold"
                             >
-                                {savingConfig ? 'Guardando...' : 'Guardar Horarios'}
-                            </button>
+                                Guardar Horarios
+                            </LoadingButton>
                         </div>
                     </form>
                 ) : (
@@ -395,13 +413,16 @@ export default function ScheduleConfigModal({
                                     className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs outline-none focus:border-brand-500"
                                 />
                             </div>
-                            <button
+                            <LoadingButton
                                 type="submit"
-                                disabled={roomLoading}
-                                className="h-9 shrink-0 rounded-lg bg-brand-500 px-4 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                                loading={roomLoading}
+                                loadingText="Guardando..."
+                                variant="primary"
+                                size="sm"
+                                className="shrink-0"
                             >
                                 + Agregar Sala
-                            </button>
+                            </LoadingButton>
                         </form>
 
                         {/* Lista de salas */}
@@ -441,18 +462,21 @@ export default function ScheduleConfigModal({
                                                     }
                                                     className="h-8 w-24 rounded-lg border border-gray-300 px-2.5 text-xs"
                                                 />
-                                                <button
+                                                <LoadingButton
                                                     type="button"
                                                     onClick={() => handleUpdateRoom(room.id)}
-                                                    disabled={roomLoading}
-                                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                                                    loading={roomLoading}
+                                                    loadingText="Guardando..."
+                                                    variant="success"
+                                                    size="sm"
                                                 >
                                                     Guardar
-                                                </button>
+                                                </LoadingButton>
                                                 <button
                                                     type="button"
+                                                    disabled={roomLoading}
                                                     onClick={() => setEditingRoomId(null)}
-                                                    className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                                                    className="h-9 rounded-lg border border-gray-300 px-2.5 text-xs text-gray-600 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                                                 >
                                                     Cancelar
                                                 </button>
@@ -477,27 +501,37 @@ export default function ScheduleConfigModal({
                                                     </span>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleStartEditRoom(room)}
-                                                        className="rounded-lg px-2.5 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                                                    <Tooltip text="Editar sala" position="top" align="center">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleStartEditRoom(room)}
+                                                            className="rounded-lg px-2.5 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 cursor-pointer"
+                                                        >
+                                                            Editar
+                                                        </button>
+                                                    </Tooltip>
+                                                    <Tooltip
+                                                        text={room.is_active ? 'Desactivar sala' : 'Activar sala'}
+                                                        position="top"
+                                                        align="center"
                                                     >
-                                                        Editar
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleToggleRoomActive(room)}
-                                                        className="rounded-lg px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
-                                                    >
-                                                        {room.is_active ? 'Desactivar' : 'Activar'}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteRoom(room)}
-                                                        className="rounded-lg px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                                                    >
-                                                        Eliminar
-                                                    </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleToggleRoomActive(room)}
+                                                            className="rounded-lg px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50 cursor-pointer"
+                                                        >
+                                                            {room.is_active ? 'Desactivar' : 'Activar'}
+                                                        </button>
+                                                    </Tooltip>
+                                                    <Tooltip text="Eliminar sala" position="top" align="right">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteRoom(room)}
+                                                            className="rounded-lg px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                                        >
+                                                            Eliminar
+                                                        </button>
+                                                    </Tooltip>
                                                 </div>
                                             </>
                                         )}

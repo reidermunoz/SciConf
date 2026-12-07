@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { createUser } from "../../api/userApi";
 import PasswordInput from "../../components/common/PasswordInput";
 import AuthLayout from "../../components/layout/AuthLayout";
+import LoadingButton from "../../components/ui/LoadingButton";
 
 // 1. Esquema de validación con Zod
 const registerSchema = z.object({
@@ -252,13 +253,16 @@ export default function RegisterForm() {
                         </div>
 
                         {/* Botón de envío */}
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={isSubmitting}
-                            className="mt-3 flex h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+                            loading={isSubmitting}
+                            loadingText="Registrando..."
+                            variant="primary"
+                            size="lg"
+                            className="mt-3 w-full"
                         >
-                            {isSubmitting ? "Registrando..." : "Registrarse"}
-                        </button>
+                            Registrarse
+                        </LoadingButton>
                     </form>
 
                     {/* Enlace para volver al Login */}

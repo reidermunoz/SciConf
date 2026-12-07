@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { Check, Dices, Sparkles, Trash2, UserCheck } from 'lucide-react';
 import { assignEvaluators, getSuggestedEvaluators } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import Tooltip from '../ui/Tooltip';
 import UserAvatar from '../ui/UserAvatar';
+import LoadingButton from '../ui/LoadingButton';
 
 export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, article }) {
     const { user: currentUser } = useAuth();
@@ -164,8 +166,10 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                     </div>
                     <button
                         type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                        onClick={() => !saving && onClose()}
+                        disabled={saving}
+                        aria-label="Cerrar modal"
+                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         ✕
                     </button>
@@ -177,9 +181,10 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                         type="button"
                         onClick={handleApplySuggested}
                         disabled={loading || saving}
-                        className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:opacity-50"
                     >
-                        ✨ Sugerir por temática
+                        <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Sugerir por temática</span>
                     </button>
                     {currentCandidate && (
                         <Tooltip
@@ -199,13 +204,23 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                 type="button"
                                 onClick={handleSelfAssign}
                                 disabled={loading || saving || isSelfDisabled}
-                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                                     selectedIds.includes(currentUser.id)
                                         ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                                         : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                                 }`}
                             >
-                                {selectedIds.includes(currentUser.id) ? '✓ Autoasignado' : '🙋 Autoasignarme'}
+                                {selectedIds.includes(currentUser.id) ? (
+                                    <>
+                                        <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                        <span>Autoasignado</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                        <span>Autoasignarme</span>
+                                    </>
+                                )}
                             </button>
                         </Tooltip>
                     )}
@@ -213,18 +228,20 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                         type="button"
                         onClick={handleRandomAssign}
                         disabled={loading || saving}
-                        className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition disabled:opacity-50"
                     >
-                        🎲 Asignación aleatoria
+                        <Dices className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Asignación aleatoria</span>
                     </button>
                     {hasPendingSelected && (
                         <button
                             type="button"
                             onClick={handleClearPending}
                             disabled={loading || saving}
-                            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
                         >
-                            🗑️ Quitar todos
+                            <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Quitar todos</span>
                         </button>
                     )}
                 </div>
@@ -244,6 +261,7 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                 const hasEvaluated = evaluatedIds.includes(c.id);
                                 const limitReached = !checked && selectedIds.length >= 3;
                                 const isDisabled =
+                                    saving ||
                                     hasEvaluated ||
                                     (!checked && (c.has_conflict || c.is_full || limitReached));
 
@@ -330,17 +348,21 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                             <button
                                 type="button"
                                 onClick={onClose}
-                                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                disabled={saving}
+                                className="h-10 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 Cancelar
                             </button>
-                            <button
+                            <LoadingButton
                                 type="submit"
-                                disabled={saving || loading || !canSave}
-                                className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+                                loading={saving}
+                                loadingText="Guardando..."
+                                disabled={loading || !canSave}
+                                variant="primary"
+                                size="md"
                             >
-                                {saving ? 'Guardando...' : `Guardar (${selectedIds.length}/3)`}
-                            </button>
+                                Guardar ({selectedIds.length}/3)
+                            </LoadingButton>
                         </div>
                     </div>
                 </form>

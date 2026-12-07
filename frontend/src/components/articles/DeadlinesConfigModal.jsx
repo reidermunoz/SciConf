@@ -1,8 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { Calendar } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { updateDeadlines, downloadCopyrightTemplate } from '../../api/articleApi';
 import Tooltip from '../ui/Tooltip';
+import PickerInput from '../ui/PickerInput';
+import LoadingButton from '../ui/LoadingButton';
 
 const toLocalInputValue = (isoString) => {
     if (!isoString) return '';
@@ -18,60 +20,6 @@ const DEADLINE_FIELDS = [
     { key: 'corrections_deadline', label: 'Límite correcciones *' },
     { key: 'final_deadline', label: 'Límite entrega final *' },
 ];
-
-function DeadlineDateField({ label, value, onChange, disabled }) {
-    const inputRef = useRef(null);
-
-    const openPicker = (target) => {
-        if (disabled || !target) return;
-        try {
-            target.focus();
-            target.showPicker?.();
-        } catch {
-            // Ignora si el navegador bloquea showPicker() fuera de un gesto soportado
-        }
-    };
-
-    return (
-        <div>
-            <label className="mb-1 block text-xs font-medium text-gray-700">{label}</label>
-            <div className="relative">
-                <input
-                    ref={inputRef}
-                    type="datetime-local"
-                    required
-                    disabled={disabled}
-                    value={value}
-                    onChange={onChange}
-                    onClick={(e) => {
-                        try {
-                            e.currentTarget.showPicker?.();
-                        } catch {
-                            // Navegadores sin soporte de showPicker()
-                        }
-                    }}
-                    className="h-10 w-full cursor-pointer rounded-lg border border-gray-300 bg-white pl-2.5 pr-11 text-xs outline-none transition focus:border-brand-500 disabled:cursor-not-allowed disabled:bg-gray-50 [&::-webkit-calendar-picker-indicator]:pointer-events-none [&::-webkit-calendar-picker-indicator]:opacity-0"
-                />
-                <Tooltip
-                    text="Seleccionar fecha y hora"
-                    position="top"
-                    align="right"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center"
-                >
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => openPicker(inputRef.current)}
-                        aria-label={`Seleccionar fecha para ${label.replace('*', '').trim()}`}
-                        className="p-1.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200/80 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 active:scale-95 transition-all duration-150 cursor-pointer disabled:pointer-events-none disabled:opacity-50"
-                    >
-                        <Calendar className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                </Tooltip>
-            </div>
-        </div>
-    );
-}
 
 export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSaved }) {
     const [form, setForm] = useState({
@@ -168,13 +116,21 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                 <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 text-sm">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {DEADLINE_FIELDS.map(({ key, label }) => (
-                            <DeadlineDateField
-                                key={key}
-                                label={label}
-                                value={form[key]}
-                                disabled={saving}
-                                onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                            />
+                            <div key={key}>
+                                <label className="mb-1 block text-xs font-medium text-gray-700">
+                                    {label}
+                                </label>
+                                <PickerInput
+                                    type="datetime-local"
+                                    required
+                                    value={form[key]}
+                                    disabled={saving}
+                                    ariaLabel={`Seleccionar fecha para ${label.replace('*', '').trim()}`}
+                                    onChange={(e) =>
+                                        setForm((prev) => ({ ...prev, [key]: e.target.value }))
+                                    }
+                                />
+                            </div>
                         ))}
                     </div>
 
@@ -193,9 +149,10 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                                     <button
                                         type="button"
                                         onClick={handleDownloadCurrent}
-                                        className="font-semibold text-brand-600 hover:underline cursor-pointer"
+                                        className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:underline cursor-pointer"
                                     >
-                                        📥 Descargar vigente
+                                        <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                        <span>Descargar vigente</span>
                                     </button>
                                 </Tooltip>
                             </div>
@@ -203,8 +160,9 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                         <input
                             type="file"
                             accept=".pdf,application/pdf"
+                            disabled={saving}
                             onChange={(e) => setTemplateFile(e.target.files?.[0] || null)}
-                            className="w-full cursor-pointer rounded-lg border border-amber-300 bg-white p-2 text-xs file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200"
+                            className="w-full cursor-pointer rounded-lg border border-amber-300 bg-white p-2 text-xs file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200 disabled:cursor-not-allowed disabled:bg-gray-50"
                         />
                     </div>
 
@@ -213,17 +171,20 @@ export default function DeadlinesConfigModal({ isOpen, onClose, deadlines, onSav
                             type="button"
                             onClick={onClose}
                             disabled={saving}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50"
+                            className="h-10 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={saving}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 cursor-pointer disabled:opacity-50"
+                            loading={saving}
+                            loadingText="Guardando..."
+                            variant="primary"
+                            size="md"
+                            className="font-semibold"
                         >
-                            {saving ? 'Guardando...' : 'Guardar configuración'}
-                        </button>
+                            Guardar configuración
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

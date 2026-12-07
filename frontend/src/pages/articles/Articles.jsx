@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { Eye, Users, Pencil, Ban } from 'lucide-react';
+import { Eye, Users, Pencil, Ban, Upload, FilePenLine, RefreshCw, FilePlus2 } from 'lucide-react';
 import { getArticles, getDeadlines, THEMATIC_LINES } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import ArticleModal from '../../components/articles/ArticleModal';
@@ -199,49 +199,41 @@ export default function Articles() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                    {canCreateArticle && (
+                        <Tooltip
+                            text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
+                            position="bottom"
+                            align="center"
+                        >
+                            <button
+                                type="button"
+                                onClick={handleOpenCreate}
+                                disabled={!isSubmissionOpen}
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-blue-600 bg-blue-600 text-xs font-medium leading-none whitespace-nowrap text-white shadow-xs transition-all duration-150 cursor-pointer hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600 disabled:active:scale-100"
+                            >
+                                <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Proponer artículo</span>
+                            </button>
+                        </Tooltip>
+                    )}
                     <Tooltip
                         text="Actualizar artículos desde la base de datos"
                         position="bottom"
-                        align={canCreateArticle ? 'center' : 'right'}
+                        align="right"
                     >
                         <button
                             type="button"
                             onClick={() => fetchArticles(true)}
                             disabled={showLoading}
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-medium leading-none whitespace-nowrap text-slate-700 shadow-xs transition-all duration-150 cursor-pointer hover:bg-slate-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
+                            <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                aria-hidden="true"
+                            />
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
-                    {canCreateArticle && (
-                        <Tooltip
-                            text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
-                            position="bottom"
-                            align="right"
-                        >
-                            <button
-                                onClick={handleOpenCreate}
-                                disabled={!isSubmissionOpen}
-                                className="rounded-lg bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                + Proponer artículo
-                            </button>
-                        </Tooltip>
-                    )}
                 </div>
             </div>
 
@@ -451,9 +443,10 @@ export default function Articles() {
                                                                     <button
                                                                         onClick={() => handleOpenUpload(article, 'FINAL')}
                                                                         disabled={!canUploadFinal}
-                                                                        className="rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
                                                                     >
-                                                                        📤 Subir Versión Final y Copyright
+                                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                        <span>Subir Versión Final y Copyright</span>
                                                                     </button>
                                                                 </Tooltip>
                                                             ) : (
@@ -471,9 +464,10 @@ export default function Articles() {
                                                                     <button
                                                                         onClick={() => handleOpenUpload(article, 'CORREGIDA')}
                                                                         disabled={!canUploadCorrection}
-                                                                        className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
                                                                     >
-                                                                        📤 Subir versión
+                                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                        <span>Subir versión</span>
                                                                     </button>
                                                                 </Tooltip>
                                                             )
@@ -484,9 +478,10 @@ export default function Articles() {
                                                             <Tooltip text="Evaluar artículo y emitir avales" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenReview(assignedReview)}
-                                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
+                                                                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
                                                                 >
-                                                                    📝 Evaluar
+                                                                    <FilePenLine className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Evaluar</span>
                                                                 </button>
                                                             </Tooltip>
                                                         )}

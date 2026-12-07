@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import LoadingButton from '../ui/LoadingButton';
 
 export default function ConfirmActionModal({
     isOpen,
@@ -7,6 +8,7 @@ export default function ConfirmActionModal({
     title = 'Confirmar acción',
     message,
     confirmText = 'Confirmar',
+    loadingText = 'Procesando...',
     cancelText = 'Cancelar',
     variant = 'warning', // 'danger' | 'warning' | 'info'
     iconType = 'default', // 'default' | 'logout'
@@ -28,15 +30,15 @@ export default function ConfirmActionModal({
     const stylesByVariant = {
         danger: {
             iconBg: 'bg-rose-100 text-rose-600 ring-4 ring-rose-50',
-            confirmBtn: 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500/30',
+            buttonVariant: 'danger',
         },
         warning: {
             iconBg: 'bg-amber-100 text-amber-700 ring-4 ring-amber-50',
-            confirmBtn: 'bg-amber-600 hover:bg-amber-700 focus:ring-amber-500/30',
+            buttonVariant: 'warning',
         },
         info: {
             iconBg: 'bg-blue-100 text-blue-600 ring-4 ring-blue-50',
-            confirmBtn: 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-500/30',
+            buttonVariant: 'info',
         },
     };
 
@@ -139,18 +141,21 @@ export default function ConfirmActionModal({
                         type="button"
                         onClick={onClose}
                         disabled={loading}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                        className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {cancelText}
                     </button>
-                    <button
+                    <LoadingButton
                         type="button"
                         onClick={onConfirm}
-                        disabled={loading}
-                        className={`rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-xs transition focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 ${styles.confirmBtn}`}
+                        loading={loading}
+                        loadingText={loadingText}
+                        variant={styles.buttonVariant}
+                        size="md"
+                        className="font-semibold"
                     >
-                        {loading ? 'Procesando...' : confirmText}
-                    </button>
+                        {confirmText}
+                    </LoadingButton>
                 </div>
             </div>
         </div>
