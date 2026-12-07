@@ -931,6 +931,12 @@ def publish_conference_agenda():
 # MÓDULO DE ANALÍTICA Y DASHBOARD POR ROL
 # =====================================================================
 
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    resolve_active_role,
+)
+
 DASHBOARD_STATUS_ORDER = [
     (ArticleStatus.POSTULADO, 'Postulado'),
     (ArticleStatus.EN_REVISION, 'En revisión'),
@@ -949,15 +955,6 @@ ACCEPTED_OUTCOME_STATUSES = (
     ArticleStatus.CON_AVAL_PUBLICACION,
 )
 
-ADMIN_ROLE_ALIASES = {'Administrador del Sistema', 'ADMINISTRADOR', 'ADMIN'}
-COMMITTEE_ROLE_ALIASES = {
-    'Miembro Comité Científico',
-    'Miembro del Comité Científico',
-    'COMITE_CIENTIFICO',
-    'COMITE',
-}
-AUTHOR_ROLE_ALIASES = {'Autor', 'AUTOR'}
-
 
 def resolve_active_dashboard_role(user, requested_role=None):
     """
@@ -966,29 +963,10 @@ def resolve_active_dashboard_role(user, requested_role=None):
     impedir escalamiento de privilegios.
     Retorna 'ADMINISTRADOR', 'COMITE_CIENTIFICO' o 'AUTOR'.
     """
-    user_role_names = {r.name for r in user.roles.all()}
-    has_admin = bool(user_role_names.intersection(ADMIN_ROLE_ALIASES))
-    has_committee = bool(user_role_names.intersection(COMMITTEE_ROLE_ALIASES))
-    has_author = bool(user_role_names.intersection(AUTHOR_ROLE_ALIASES))
-
-    req_clean = (requested_role or '').strip()
-    if req_clean:
-        req_upper = req_clean.upper()
-        if (req_clean in AUTHOR_ROLE_ALIASES or req_upper == 'AUTOR') and (
-            has_author or not (has_admin or has_committee)
-        ):
-            return 'AUTOR'
-        if (req_clean in ADMIN_ROLE_ALIASES or req_upper in {'ADMINISTRADOR', 'ADMIN'}) and has_admin:
-            return 'ADMINISTRADOR'
-        if (
-            req_clean in COMMITTEE_ROLE_ALIASES
-            or req_upper in {'COMITE_CIENTIFICO', 'COMITE', 'COMITÉ CIENTÍFICO'}
-        ) and has_committee:
-            return 'COMITE_CIENTIFICO'
-
-    if has_admin:
+    resolved = resolve_active_role(user, requested_role=requested_role)
+    if resolved == ACTIVE_ROLE_ADMIN:
         return 'ADMINISTRADOR'
-    if has_committee:
+    if resolved == ACTIVE_ROLE_COMMITTEE:
         return 'COMITE_CIENTIFICO'
     return 'AUTOR'
 

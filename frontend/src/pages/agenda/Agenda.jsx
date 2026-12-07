@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
 import useAuth from '../../hooks/useAuth';
 import { THEMATIC_LINES } from '../../api/articleApi';
@@ -84,7 +84,7 @@ const getThemeStyles = (theme) =>
     };
 
 export default function Agenda() {
-    const { user: currentUser, isAdmin, isCommittee } = useAuth();
+    const { user: currentUser, activeRole, isAdmin, isCommittee } = useAuth();
     const canManageAgenda = isAdmin || isCommittee;
 
     const [config, setConfig] = useState(null);
@@ -93,6 +93,8 @@ export default function Agenda() {
     const [eligibleArticles, setEligibleArticles] = useState([]);
     const [totalEligibleCount, setTotalEligibleCount] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [loadedRole, setLoadedRole] = useState(null);
+    const requestIdRef = useRef(0);
     const [actionLoading, setActionLoading] = useState(false);
 
     // Día seleccionado en pestañas y filtros
@@ -123,9 +125,13 @@ export default function Agenda() {
     });
 
     const fetchOverview = useCallback(async (isManual = false) => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
+        setSessions([]);
+        setEligibleArticles([]);
         try {
             const res = await getAgendaOverview();
+            if (requestIdRef.current !== requestId) return;
             const {
                 config: cfg,
                 rooms: rms = [],
@@ -137,6 +143,7 @@ export default function Agenda() {
             setRooms(rms);
             setSessions(sess);
             setEligibleArticles(elig);
+            setLoadedRole(activeRole);
             const scheduledSlotsCount = sess.reduce(
                 (acc, s) => acc + (s.slots?.length || 0),
                 0
@@ -157,15 +164,23 @@ export default function Agenda() {
                 toast.success('Agenda actualizada');
             }
         } catch {
-            toast.error('Error al cargar la agenda de la conferencia.');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                toast.error('Error al cargar la agenda de la conferencia.');
+            }
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                setLoading(false);
+            }
         }
-    }, []);
+    }, [activeRole]);
 
     useEffect(() => {
+        setLoading(true);
+        setSessions([]);
+        setEligibleArticles([]);
         fetchOverview();
-    }, [fetchOverview]);
+    }, [activeRole, fetchOverview]);
 
     const conferenceDays = useMemo(
         () => buildDaysRange(config?.start_date, config?.end_date),
@@ -718,7 +733,7 @@ export default function Agenda() {
                 </div>
             </div>
 
-            {loading ? (
+            {(loading || loadedRole !== activeRole) ? (
                 <AgendaSkeleton />
             ) : showDraftBanner ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-10 text-center shadow-xs">

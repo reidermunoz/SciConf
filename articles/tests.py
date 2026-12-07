@@ -991,3 +991,56 @@ class DashboardSummaryTests(APITestCase):
         self.assertEqual(res_auth.data['role_view'], 'AUTOR')
         self.assertEqual(res_auth.data['kpis']['total_articles'], 0)
 
+    def test_multi_role_user_switches_articles_and_reviews_by_active_role(self):
+        from .models import ArticleStatus
+
+        # Usuario con los 3 roles acumulados en BD
+        self.committee1.roles.add(self.role_admin, self.role_author)
+        own_art = Article.objects.create(
+            title='Artículo Propio Multirol', abstract='Abs',
+            thematic_line='Sistemas Inteligentes', author=self.committee1,
+            status=ArticleStatus.POSTULADO,
+        )
+        token = RefreshToken.for_user(self.committee1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # 1. Como ADMIN -> ve todos los 5 artículos activos de la conferencia
+        res_admin_art = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='ADMIN')
+        self.assertEqual(res_admin_art.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_admin_art.data), 5)
+
+        # 2. Como COMMITTEE -> ve únicamente los 2 artículos donde es evaluador asignado
+        res_comm_art = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(res_comm_art.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {a['id'] for a in res_comm_art.data},
+            {self.art_aval_pres.id, self.art_coauthored.id},
+        )
+        res_comm_rev = self.client.get('/api/v1/reviews/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(res_comm_rev.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_comm_rev.data), 2)
+
+        # 3. Como AUTHOR -> ve únicamente su propio artículo, sin identidad de jurados, y 0 revisiones
+        res_auth_art = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(res_auth_art.status_code, status.HTTP_200_OK)
+        self.assertEqual([a['id'] for a in res_auth_art.data], [own_art.id])
+
+        res_auth_rev = self.client.get('/api/v1/reviews/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(res_auth_rev.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_auth_rev.data, [])
+
+        # Verifica que un Autor puro no puede escalar a ADMIN vía header X-Active-Role
+        author_token = RefreshToken.for_user(self.author1).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {author_token}')
+        res_spoof = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='ADMIN')
+        self.assertEqual(res_spoof.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {a['id'] for a in res_spoof.data},
+            {self.art_postulado.id, self.art_aval_pres.id, self.art_coauthored.id},
+        )
+        # Identidad de jurados oculta para Autor
+        for art in res_spoof.data:
+            for rev in art['reviews']:
+                self.assertIsNone(rev['evaluator_name'])
+                self.assertNotIn('evaluator', rev)
+

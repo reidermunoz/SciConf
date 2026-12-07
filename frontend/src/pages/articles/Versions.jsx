@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import useAuth from '../../hooks/useAuth';
 import { getArticles, getMyReviews, getDeadlines } from '../../api/articleApi';
@@ -42,7 +42,9 @@ const computeAverage = (o, r, t) => {
 
 export default function Versions() {
 
-    const { user: currentUser, isAdmin, isCommittee, isAuthor } = useAuth();
+    const { user: currentUser, activeRole, isAdmin, isCommittee, isAuthor } = useAuth();
+    const currentUserId = currentUser?.id;
+    const currentUserEmail = currentUser?.email;
 
     // Pestaña activa ('my-articles' o 'my-reviews')
     const [activeTab, setActiveTab] = useState(isCommittee && !isAuthor ? 'my-reviews' : 'my-articles');
@@ -52,6 +54,8 @@ export default function Versions() {
     const [myReviews, setMyReviews] = useState([]);
     const [deadlines, setDeadlines] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [loadedRole, setLoadedRole] = useState(null);
+    const requestIdRef = useRef(0);
 
     // Filtros y estado de supervisión (Admin)
     const [adminSearch, setAdminSearch] = useState('');
@@ -70,12 +74,19 @@ export default function Versions() {
 
     // Cargar datos en paralelo para reducir el tiempo total de espera
     const fetchData = useCallback(async (isManual = false) => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
+        setMyArticles([]);
+        setMyReviews([]);
 
         try {
             const tasks = [
                 getDeadlines()
-                    .then((deadRes) => setDeadlines(deadRes.data))
+                    .then((deadRes) => {
+                        if (requestIdRef.current === requestId) {
+                            setDeadlines(deadRes.data);
+                        }
+                    })
                     .catch(() => {
                         // Silencioso si aún no se configuran
                     }),
@@ -83,17 +94,18 @@ export default function Versions() {
 
             if (isAuthor || isAdmin) {
                 tasks.push(
-                    getArticles().then((artRes) => {
+                    getArticles({ active_role: activeRole }).then((artRes) => {
+                        if (requestIdRef.current !== requestId) return;
                         const filtered = isAdmin
                             ? artRes.data
                             : artRes.data.filter(
                                   (a) =>
-                                      a.author === currentUser?.id ||
+                                      a.author === currentUserId ||
                                       (a.coauthors || []).some(
                                           (c) =>
                                               c.email &&
-                                              currentUser?.email &&
-                                              c.email.toLowerCase() === currentUser.email.toLowerCase()
+                                              currentUserEmail &&
+                                              c.email.toLowerCase() === currentUserEmail.toLowerCase()
                                       )
                               );
                         setMyArticles(filtered);
@@ -101,9 +113,10 @@ export default function Versions() {
                 );
             }
 
-            if (isCommittee || isAdmin) {
+            if (isCommittee) {
                 tasks.push(
-                    getMyReviews().then((revRes) => {
+                    getMyReviews({ active_role: activeRole }).then((revRes) => {
+                        if (requestIdRef.current !== requestId) return;
                         setMyReviews(revRes.data);
                     })
                 );
@@ -111,18 +124,34 @@ export default function Versions() {
 
             await Promise.all(tasks);
 
-            if (isManual) {
-                toast.success('Versiones y revisiones actualizadas');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                if (isManual) {
+                    toast.success('Versiones y revisiones actualizadas');
+                }
             }
         } catch {
-            toast.error('Error al cargar la información de versiones y revisiones');
+            if (requestIdRef.current === requestId) {
+                setLoadedRole(activeRole);
+                toast.error('Error al cargar la información de versiones y revisiones');
+            }
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                setLoading(false);
+            }
         }
-    }, [currentUser?.id, isAdmin, isCommittee, isAuthor]);
+    }, [currentUserId, currentUserEmail, activeRole, isAdmin, isCommittee, isAuthor]);
+
     useEffect(() => {
+        setLoading(true);
+        setMyArticles([]);
+        setMyReviews([]);
+        setExpandedReviewsMap({});
+        setAdminSearch('');
+        setAdminStatusFilter('');
+        setActiveTab(isCommittee && !isAuthor && !isAdmin ? 'my-reviews' : 'my-articles');
         fetchData();
-    }, [fetchData]);
+    }, [activeRole, isAdmin, isCommittee, isAuthor, fetchData]);
 
     const toggleAdminReviews = (articleId) => {
         setExpandedReviewsMap((prev) => ({ ...prev, [articleId]: !prev[articleId] }));
@@ -137,6 +166,9 @@ export default function Versions() {
               return matchesSearch && matchesStatus;
           })
         : myArticles;
+
+    const showLoading = loading || loadedRole !== activeRole;
+    const effectiveTab = isCommittee ? 'my-reviews' : activeTab;
 
     return (
         <div className="flex flex-col gap-6">
@@ -154,17 +186,17 @@ export default function Versions() {
                     <Tooltip
                         text="Actualizar datos desde la base de datos"
                         position="bottom"
-                        align={(isAdmin || isCommittee) ? 'center' : 'right'}
+                        align={isAdmin ? 'center' : 'right'}
                     >
                         <button
                             type="button"
                             onClick={() => fetchData(true)}
-                            disabled={loading}
+                            disabled={showLoading}
                             className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${loading ? 'animate-spin text-brand-600' : ''}`}
+                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
                                 fill="none"
                                 viewBox="0 0 24 24"
                                 stroke="currentColor"
@@ -179,7 +211,7 @@ export default function Versions() {
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
-                    {(isAdmin || isCommittee) && (
+                    {isAdmin && (
                         <button
                             type="button"
                             onClick={() => setIsDeadlinesOpen(true)}
@@ -197,32 +229,32 @@ export default function Versions() {
                     <button
                         onClick={() => setActiveTab('my-articles')}
                         className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
-                            activeTab === 'my-articles'
+                            effectiveTab === 'my-articles'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        📄 Artículos y Versiones ({displayedArticles.length})
+                        📄 Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})
                     </button>
                 )}
                 {isCommittee && (
                     <button
                         onClick={() => setActiveTab('my-reviews')}
                         className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
-                            activeTab === 'my-reviews'
+                            effectiveTab === 'my-reviews'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        ⚖️ Mis Revisiones Asignadas ({myReviews.length} / 3)
+                        ⚖️ Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})
                     </button>
                 )}
             </div>
             
-            {/* Contenido según pestaña */}
-            {loading ? (
+            {/* Contenido según pestaña y rol activo */}
+            {showLoading ? (
                 <TableSkeleton rows={5} asTable />
-            ) : activeTab === 'my-articles' ? (
+            ) : !isCommittee && effectiveTab === 'my-articles' ? (
 
                 /* TAB 1: Artículos (Autor o Supervisión Global Admin) */
                 <div className="flex flex-col gap-4 transition-opacity duration-200">

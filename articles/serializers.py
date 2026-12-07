@@ -5,7 +5,11 @@ from .models import (
 )
 from .services import validate_session_rules, validate_slot_rules, times_overlap
 from django.contrib.auth import get_user_model
-from users.permissions import has_role, ADMIN, COMMITTEE_ROLES
+from users.permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    resolve_request_active_role,
+)
 from users.serializers import resolve_user_avatar_url
 
 User = get_user_model()
@@ -84,8 +88,8 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
         if obj.is_approved is None:
             return []
         request = self.context.get('request')
-        user = request.user if request else None
-        if user and not has_role(user, ADMIN, *COMMITTEE_ROLES):
+        active_role = resolve_request_active_role(request) if request else None
+        if request and active_role not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
             return []
         peers = [
             r for r in obj.article.reviews.all()
@@ -118,9 +122,10 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
         data['is_hidden_until_own_vote'] = False
 
         if user:
-            is_admin = has_role(user, ADMIN)
-            is_committee = has_role(user, *COMMITTEE_ROLES)
-            # Oculta siempre la identidad de los jurados para usuarios que no son Admin o Comité
+            active_role = resolve_request_active_role(request)
+            is_admin = active_role == ACTIVE_ROLE_ADMIN
+            is_committee = active_role == ACTIVE_ROLE_COMMITTEE
+            # Oculta siempre la identidad de los jurados cuando el rol activo es Autor
             if not is_admin and not is_committee:
                 data.pop('evaluator', None)
                 data['evaluator_name'] = None

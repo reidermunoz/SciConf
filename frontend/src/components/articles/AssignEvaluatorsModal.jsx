@@ -86,17 +86,39 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
         toggleCandidate(currentCandidate);
     };
 
-    const handleRandomAssign = async () => {
-        setSaving(true);
-        try {
-            const res = await assignEvaluators(article.id);
-            toast.success(res.data?.message || 'Jurados asignados aleatoriamente');
-            onAssigned();
-            onClose();
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'No se pudo realizar la asignación aleatoria.');
-        } finally {
-            setSaving(false);
+    const handleRandomAssign = () => {
+        const baseIds = selectedIds.length >= 3 ? [...evaluatedIds] : [...selectedIds];
+        const needed = 3 - baseIds.length;
+
+        if (needed <= 0) {
+            toast('Los 3 jurados ya completaron su evaluación y no pueden modificarse.');
+            return;
+        }
+
+        const eligible = candidates.filter(
+            (c) => !c.has_conflict && !c.is_full && !baseIds.includes(c.id)
+        );
+
+        if (eligible.length === 0) {
+            toast.error('No hay más jurados elegibles disponibles (sin conflicto ni cupo lleno).');
+            return;
+        }
+
+        // Selección aleatoria (Fisher-Yates) solo en el estado local hasta completar 3 jurados
+        const shuffled = [...eligible];
+        for (let i = shuffled.length - 1; i > 0; i -= 1) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        const pickedIds = shuffled.slice(0, needed).map((c) => c.id);
+        const nextSelected = [...baseIds, ...pickedIds];
+        setSelectedIds(nextSelected);
+
+        if (nextSelected.length === 3) {
+            toast.success('Jurados preseleccionados aleatoriamente. Confirma con Guardar (3/3).');
+        } else {
+            toast(`Se preseleccionaron ${nextSelected.length} de 3 jurados elegibles disponibles.`);
         }
     };
 
