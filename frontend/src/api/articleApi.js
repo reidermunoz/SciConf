@@ -91,6 +91,15 @@ export const endorsePublication = async (reviewId) => {
     return await api.post(`/reviews/${reviewId}/endorse-publication/`);
 };
 
+// --- HU-31: Recordatorios a evaluadores con evaluaciones pendientes ---
+export const getPendingReminders = async () => {
+    return await api.get('/reviews/pending-reminders/');
+};
+
+export const sendReviewReminders = async () => {
+    return await api.post('/reviews/send-reminders/');
+};
+
 // --- Fechas límite de la conferencia ---
 export const getDeadlines = async () => {
     return await api.get('/deadlines/');

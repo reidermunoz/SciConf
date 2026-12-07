@@ -1,0 +1,52 @@
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Found 6 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: corsheaders, messages, rest_framework, staticfiles
+  Apply all migrations: admin, articles, auth, contenttypes, sessions, users
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0001_initial... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying users.0001_initial... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying articles.0001_initial... OK
+  Applying articles.0002_conferencedeadline_article_status_articleversion_and_more... OK
+  Applying articles.0003_article_keywords_articlecoauthor... OK
+  Applying articles.0004_articlereview_originality_score_and_more... OK
+  Applying articles.0005_conferencedeadline_copyright_template... OK
+  Applying articles.0006_agendasession_conferencescheduleconfig_room_and_more... OK
+  Applying sessions.0001_initial... OK
+  Applying users.0002_user_institution... OK
+  Applying users.0003_passwordresetcode... OK
+  Applying users.0004_seed_roles... OK
+  Applying users.0005_user_roles_m2m... OK
+  Applying users.0006_user_avatar...test_author_cannot_send_reminders (articles.tests.ReviewRemindersTests.test_author_cannot_send_reminders) ... ok
+test_disabled_articles_are_not_reminded (articles.tests.ReviewRemindersTests.test_disabled_articles_are_not_reminded) ... ok
+test_no_reminders_after_reviews_deadline (articles.tests.ReviewRemindersTests.test_no_reminders_after_reviews_deadline) ... ok
+test_nothing_sent_when_all_reviews_delivered (articles.tests.ReviewRemindersTests.test_nothing_sent_when_all_reviews_delivered) ... ok
+test_preview_lists_only_evaluators_with_pending_reviews (articles.tests.ReviewRemindersTests.test_preview_lists_only_evaluators_with_pending_reviews) ... ok
+test_sends_one_email_per_pending_evaluator_and_not_to_who_already_delivered (articles.tests.ReviewRemindersTests.test_sends_one_email_per_pending_evaluator_and_not_to_who_already_delivered) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 5.842s
+
+OK
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+ OK
+System check identified no issues (0 silenced).

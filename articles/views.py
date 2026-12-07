@@ -38,7 +38,8 @@ from .services import (
     ELIGIBLE_AGENDA_STATUSES, get_or_create_schedule_config,
     auto_generate_agenda, publish_conference_agenda,
     notify_slot_authors, notify_removed_slot_authors, _collect_article_recipients,
-    build_dashboard_summary
+    build_dashboard_summary,
+    group_pending_reviews_by_evaluator, can_send_review_reminders, send_review_reminders
 )
 
 
@@ -326,6 +327,44 @@ class ArticleReviewViewSet(viewsets.ModelViewSet):
         # En rol Autor no se retornan revisiones de jurado
         return base_qs.none()
     
+    # HU-31: Vista previa de jurados con evaluaciones pendientes
+    @action(detail=False, methods=['get'], url_path='pending-reminders',
+            permission_classes=[permissions.IsAuthenticated, IsCommitteeMemberOrAdmin])
+    def pending_reminders(self, request):
+        allowed, message = can_send_review_reminders()
+        pending = [
+            {
+                'id': entry['evaluator'].id,
+                'name': entry['evaluator'].get_full_name() or entry['evaluator'].username,
+                'email': entry['evaluator'].email,
+                'articles': [{'id': a.id, 'title': a.title} for a in entry['articles']],
+            }
+            for entry in group_pending_reviews_by_evaluator()
+        ]
+        return Response({
+            'can_send': allowed,
+            'message': message,
+            'evaluators': pending,
+            'total_evaluators': len(pending),
+            'total_pending_reviews': sum(len(e['articles']) for e in pending),
+        })
+
+    # HU-31: Enviar recordatorios a los jurados con evaluaciones pendientes
+    @action(detail=False, methods=['post'], url_path='send-reminders',
+            permission_classes=[permissions.IsAuthenticated, IsCommitteeMemberOrAdmin])
+    def send_reminders(self, request):
+        allowed, message = can_send_review_reminders()
+        if not allowed:
+            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+        summary = send_review_reminders()
+        if summary['sent'] == 0 and not summary['failed']:
+            summary['message'] = 'No hay evaluaciones pendientes: no se envió ningún recordatorio.'
+        else:
+            summary['message'] = f"Se enviaron {summary['sent']} recordatorio(s)."
+            if summary['failed']:
+                summary['message'] += f" Fallaron {len(summary['failed'])} envío(s)."
+        return Response(summary, status=status.HTTP_200_OK)
+
     # Evaluación inicial (Aprobado / Rechazado con comentarios)
     @action(detail=True, methods=['post', 'patch'], url_path='submit-evaluation')
     

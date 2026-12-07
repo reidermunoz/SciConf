@@ -1044,3 +1044,140 @@ class DashboardSummaryTests(APITestCase):
                 self.assertIsNone(rev['evaluator_name'])
                 self.assertNotIn('evaluator', rev)
 
+
+class ReviewRemindersTests(APITestCase):
+    """HU-31: Recordatorios a los evaluadores con evaluaciones pendientes."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import ConferenceDeadline
+
+        self.role_author, _ = Role.objects.get_or_create(name='Autor')
+        self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+
+        self.author = User.objects.create_user(
+            username='autor_hu31', email='autor_hu31@test.com', password='Password123!'
+        )
+        self.author.roles.add(self.role_author)
+
+        self.committee = User.objects.create_user(
+            username='comite_hu31', email='comite_hu31@test.com', password='Password123!'
+        )
+        self.committee.roles.add(self.role_committee)
+
+        # Jurado A: tiene 2 evaluaciones pendientes
+        self.pending_a = User.objects.create_user(
+            username='jurado_a', email='jurado_a@test.com', password='Password123!', first_name='Ana'
+        )
+        # Jurado B: tiene 1 pendiente
+        self.pending_b = User.objects.create_user(
+            username='jurado_b', email='jurado_b@test.com', password='Password123!'
+        )
+        # Jurado C: ya entregó su evaluación -> NO debe recibir correo
+        self.done_c = User.objects.create_user(
+            username='jurado_c', email='jurado_c@test.com', password='Password123!'
+        )
+        for user in (self.pending_a, self.pending_b, self.done_c):
+            user.roles.add(self.role_committee)
+
+        self.article_1 = Article.objects.create(
+            title='Artículo Uno', abstract='Resumen', thematic_line='Sistemas Inteligentes',
+            author=self.author
+        )
+        self.article_2 = Article.objects.create(
+            title='Artículo Dos', abstract='Resumen', thematic_line='Sistemas Inteligentes',
+            author=self.author
+        )
+        ArticleReview.objects.create(article=self.article_1, evaluator=self.pending_a)
+        ArticleReview.objects.create(article=self.article_2, evaluator=self.pending_a)
+        ArticleReview.objects.create(article=self.article_1, evaluator=self.pending_b)
+        ArticleReview.objects.create(
+            article=self.article_1, evaluator=self.done_c, is_approved=True,
+            comments='Buen trabajo', reviewed_at=timezone.now()
+        )
+
+        now = timezone.now()
+        self.deadline = ConferenceDeadline.objects.create(
+            submissions_deadline=now - timedelta(days=5),
+            reviews_deadline=now + timedelta(days=3),
+            corrections_deadline=now + timedelta(days=10),
+            final_deadline=now + timedelta(days=20),
+        )
+
+    def _login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def test_preview_lists_only_evaluators_with_pending_reviews(self):
+        self._login(self.committee)
+        response = self.client.get('/api/v1/reviews/pending-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['can_send'])
+        emails = {e['email'] for e in response.data['evaluators']}
+        self.assertEqual(emails, {'jurado_a@test.com', 'jurado_b@test.com'})
+        self.assertEqual(response.data['total_pending_reviews'], 3)
+
+    def test_sends_one_email_per_pending_evaluator_and_not_to_who_already_delivered(self):
+        from django.core import mail
+        self._login(self.committee)
+        response = self.client.post('/api/v1/reviews/send-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['sent'], 2)
+        self.assertEqual(len(mail.outbox), 2)
+
+        recipients = [m.to[0] for m in mail.outbox]
+        self.assertIn('jurado_a@test.com', recipients)
+        self.assertIn('jurado_b@test.com', recipients)
+        self.assertNotIn('jurado_c@test.com', recipients)
+
+        # El correo del jurado A lista sus dos artículos pendientes y la fecha límite
+        mail_a = next(m for m in mail.outbox if m.to[0] == 'jurado_a@test.com')
+        self.assertIn('Artículo Uno', mail_a.body)
+        self.assertIn('Artículo Dos', mail_a.body)
+        self.assertIn('Fecha límite de revisión', mail_a.body)
+        self.assertIn('2 evaluación(es)', mail_a.subject)
+
+    def test_disabled_articles_are_not_reminded(self):
+        from django.core import mail
+        self.article_1.is_active = False
+        self.article_1.save()
+        self._login(self.committee)
+        response = self.client.post('/api/v1/reviews/send-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        # Solo queda pendiente el Artículo Dos del jurado A
+        self.assertEqual([m.to[0] for m in mail.outbox], ['jurado_a@test.com'])
+        self.assertNotIn('Artículo Uno', mail.outbox[0].body)
+
+    def test_no_reminders_after_reviews_deadline(self):
+        from datetime import timedelta
+        from django.core import mail
+        from django.utils import timezone
+        self.deadline.reviews_deadline = timezone.now() - timedelta(hours=1)
+        self.deadline.save()
+        self._login(self.committee)
+        response = self.client.post('/api/v1/reviews/send-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_nothing_sent_when_all_reviews_delivered(self):
+        from django.core import mail
+        from django.utils import timezone
+        ArticleReview.objects.filter(is_approved__isnull=True).update(
+            is_approved=False, comments='Listo', reviewed_at=timezone.now()
+        )
+        self._login(self.committee)
+        response = self.client.post('/api/v1/reviews/send-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['sent'], 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_author_cannot_send_reminders(self):
+        from django.core import mail
+        self._login(self.author)
+        response = self.client.post('/api/v1/reviews/send-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.get('/api/v1/reviews/pending-reminders/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(len(mail.outbox), 0)
+
