@@ -78,6 +78,9 @@ class ArticleListQueryCountTests(APITestCase):
         for review in data[0]['reviews']:
             self.assertNotIn('evaluator', review)
             self.assertIsNone(review['evaluator_name'])
+            self.assertIsNone(review['evaluator_avatar'])
+            self.assertIsNone(review['publication_endorsed_by'])
+            self.assertEqual(review['other_reviews'], [])
 
     def test_committee_sees_evaluator_names_and_all_articles(self):
         self._create_articles(1)
@@ -128,6 +131,159 @@ class ArticleListQueryCountTests(APITestCase):
         self.assertEqual(article.reviews.count(), 0)
         article.refresh_from_db()
         self.assertEqual(article.status, 'POSTULADO')
+
+    def test_committee_unassigned_full_visibility_self_assign_blind_peer_and_author_switch(self):
+        # Usuario multirol (COMMITTEE + AUTHOR) sin artículos asignados inicialmente
+        comm_user = User.objects.create_user(
+            username='comite_sin_asignar',
+            email='comite_sin_asignar@test.com',
+            first_name='Clara',
+            last_name='Comité',
+            password='Password123!',
+        )
+        comm_user.roles.add(self.role_committee, self.role_author)
+
+        active_art = Article.objects.create(
+            title='Artículo Activo Ajeno',
+            abstract='Resumen activo',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+            is_active=True,
+        )
+        inactive_art = Article.objects.create(
+            title='Artículo Deshabilitado',
+            abstract='Resumen deshabilitado',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+            is_active=False,
+        )
+        own_art = Article.objects.create(
+            title='Artículo Propio del Comité',
+            abstract='Resumen propio',
+            thematic_line='Ingeniería de Software',
+            author=comm_user,
+            is_active=True,
+        )
+
+        # Ya hay evaluaciones completadas por 2 jurados en active_art (y comm_user se autoasignará como 3er jurado)
+        r0 = ArticleReview.objects.create(
+            article=active_art,
+            evaluator=self.evaluators[0],
+            originality_score=5,
+            relevance_score=4,
+            technical_quality_score=5,
+            comments='Excelente aporte jurado 0',
+            is_approved=True,
+        )
+        r1 = ArticleReview.objects.create(
+            article=active_art,
+            evaluator=self.evaluators[1],
+            originality_score=4,
+            relevance_score=4,
+            technical_quality_score=4,
+            comments='Buen trabajo jurado 1',
+            is_approved=True,
+            publication_endorsement=True,
+        )
+
+        token = RefreshToken.for_user(comm_user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # 1. Como COMMITTEE sin artículos asignados: ve todos los activos y no los deshabilitados
+        list_res = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        listed_ids = {a['id'] for a in list_res.data}
+        self.assertEqual(listed_ids, {active_art.id, own_art.id})
+        self.assertNotIn(inactive_art.id, listed_ids)
+
+        # Como no está asignado en active_art, puede ver las evaluaciones registradas
+        active_payload = next(a for a in list_res.data if a['id'] == active_art.id)
+        for rev in active_payload['reviews']:
+            self.assertFalse(rev['is_hidden_until_own_vote'])
+            self.assertIsNotNone(rev['comments'])
+
+        # 2. Puede asignar 3 jurados e incluirse a sí mismo en active_art (sin conflicto y < 3 asignados)
+        assign_res = self.client.post(
+            f'/api/v1/articles/{active_art.id}/assign-evaluators/',
+            {'evaluator_ids': [self.evaluators[0].id, self.evaluators[1].id, comm_user.id]},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(assign_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            set(active_art.reviews.values_list('evaluator_id', flat=True)),
+            {self.evaluators[0].id, self.evaluators[1].id, comm_user.id},
+        )
+
+        # Conflicto de interés: NO puede autoasignarse en su propio artículo
+        conflict_res = self.client.post(
+            f'/api/v1/articles/{own_art.id}/assign-evaluators/',
+            {'evaluator_ids': [self.evaluators[0].id, self.evaluators[1].id, comm_user.id]},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(conflict_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Estando asignado y SIN enviar su evaluación: no recibe notas, comentarios, veredicto ni other_reviews de pares
+        blind_res = self.client.get(f'/api/v1/articles/{active_art.id}/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(blind_res.status_code, status.HTTP_200_OK)
+        peer_reviews = [r for r in blind_res.data['reviews'] if r['id'] in (r0.id, r1.id)]
+        self.assertEqual(len(peer_reviews), 2)
+        for peer in peer_reviews:
+            self.assertTrue(peer['is_hidden_until_own_vote'])
+            self.assertTrue(peer['has_evaluated'])
+            self.assertIsNone(peer['originality_score'])
+            self.assertIsNone(peer['relevance_score'])
+            self.assertIsNone(peer['technical_quality_score'])
+            self.assertIsNone(peer['comments'])
+            self.assertIsNone(peer['is_approved'])
+            self.assertIsNone(peer['reviewed_at'])
+            self.assertEqual(peer['other_reviews'], [])
+
+        # Cuando envía su propia evaluación, ya puede ver las evaluaciones de sus pares
+        own_rev = ArticleReview.objects.get(article=active_art, evaluator=comm_user)
+        eval_res = self.client.post(
+            f'/api/v1/reviews/{own_rev.id}/submit-evaluation/',
+            {
+                'originality_score': 4,
+                'relevance_score': 5,
+                'technical_quality_score': 4,
+                'comments': 'Evaluación propia completa',
+                'is_approved': True,
+            },
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(eval_res.status_code, status.HTTP_200_OK)
+        unblind_res = self.client.get(f'/api/v1/articles/{active_art.id}/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(unblind_res.status_code, status.HTTP_200_OK)
+        peer_after = [r for r in unblind_res.data['reviews'] if r['id'] in (r0.id, r1.id)]
+        for peer in peer_after:
+            self.assertFalse(peer['is_hidden_until_own_vote'])
+            self.assertIsNotNone(peer['originality_score'])
+            self.assertIsNotNone(peer['comments'])
+            self.assertTrue(peer['is_approved'])
+
+        # 4. Al cambiar al rol AUTHOR: solo ve sus propios artículos y no recibe identidad de jurados
+        ArticleReview.objects.create(
+            article=own_art,
+            evaluator=self.evaluators[0],
+            originality_score=5,
+            relevance_score=5,
+            technical_quality_score=5,
+            comments='Gran artículo',
+            is_approved=True,
+            publication_endorsement=True,
+        )
+        author_res = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(author_res.status_code, status.HTTP_200_OK)
+        self.assertEqual([a['id'] for a in author_res.data], [own_art.id])
+        for rev in author_res.data[0]['reviews']:
+            self.assertNotIn('evaluator', rev)
+            self.assertIsNone(rev['evaluator_name'])
+            self.assertIsNone(rev['evaluator_avatar'])
+            self.assertIsNone(rev['publication_endorsed_by'])
+            self.assertEqual(rev['other_reviews'], [])
 
     def test_author_create_with_keywords_pdf_coauthors_and_deadline_edit(self):
         import json
@@ -1009,13 +1165,11 @@ class DashboardSummaryTests(APITestCase):
         self.assertEqual(res_admin_art.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_admin_art.data), 5)
 
-        # 2. Como COMMITTEE -> ve únicamente los 2 artículos donde es evaluador asignado
+        # 2. Como COMMITTEE -> ve todos los 5 artículos activos de la conferencia,
+        # pero en /reviews/ solo ve los 2 artículos donde es evaluador asignado
         res_comm_art = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
         self.assertEqual(res_comm_art.status_code, status.HTTP_200_OK)
-        self.assertEqual(
-            {a['id'] for a in res_comm_art.data},
-            {self.art_aval_pres.id, self.art_coauthored.id},
-        )
+        self.assertEqual(len(res_comm_art.data), 5)
         res_comm_rev = self.client.get('/api/v1/reviews/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
         self.assertEqual(res_comm_rev.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_comm_rev.data), 2)
@@ -1042,6 +1196,9 @@ class DashboardSummaryTests(APITestCase):
         for art in res_spoof.data:
             for rev in art['reviews']:
                 self.assertIsNone(rev['evaluator_name'])
+                self.assertIsNone(rev['evaluator_avatar'])
+                self.assertIsNone(rev['publication_endorsed_by'])
+                self.assertEqual(rev['other_reviews'], [])
                 self.assertNotIn('evaluator', rev)
 
 

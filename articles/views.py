@@ -75,10 +75,8 @@ class ArticleViewSet(viewsets.ModelViewSet):
         # Para acciones de gestión del comité protegidas por IsCommitteeMemberOrAdmin
         if self.action in ['disable_article', 'assign_evaluators', 'assign_all_evaluators', 'suggest_evaluators']:
             pass
-        elif active_role == ACTIVE_ROLE_ADMIN:
+        elif active_role in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
             pass
-        elif active_role == ACTIVE_ROLE_COMMITTEE:
-            queryset = queryset.filter(reviews__evaluator=user).distinct()
         else:
             author_q = Q(author=user)
             user_email = (user.email or '').strip()

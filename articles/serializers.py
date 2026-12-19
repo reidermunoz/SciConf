@@ -91,6 +91,14 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
         active_role = resolve_request_active_role(request) if request else None
         if request and active_role not in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE):
             return []
+        # Si el usuario autenticado es Comité (no Admin) y está asignado con evaluación pendiente en este artículo, ocultar pares
+        if request and request.user and active_role == ACTIVE_ROLE_COMMITTEE:
+            own_pending = any(
+                r.evaluator_id == request.user.id and r.is_approved is None
+                for r in obj.article.reviews.all()
+            )
+            if own_pending:
+                return []
         peers = [
             r for r in obj.article.reviews.all()
             if r.id != obj.id and r.is_approved is not None
@@ -130,6 +138,8 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
                 data.pop('evaluator', None)
                 data['evaluator_name'] = None
                 data['evaluator_avatar'] = None
+                data['publication_endorsed_by'] = None
+                data['other_reviews'] = []
             # Si es Comité (no Admin) y es jurado del artículo sin haber votado, oculta evaluaciones de pares
             elif not is_admin and instance.evaluator_id != user.id:
                 own_pending = any(
@@ -144,6 +154,7 @@ class ArticleReviewSerializer(serializers.ModelSerializer):
                     data['comments'] = None
                     data['is_approved'] = None
                     data['reviewed_at'] = None
+                    data['other_reviews'] = []
         return data
 
 

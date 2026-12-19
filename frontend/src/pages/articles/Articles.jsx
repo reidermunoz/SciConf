@@ -179,13 +179,12 @@ export default function Articles() {
     };
     const showLoading = loading || loadedRole !== activeRole;
     const hasFilters = Boolean(search || thematicFilter || statusFilter !== '');
-    const emptyArticlesMessage = hasFilters
-        ? 'No se encontraron artículos con los criterios seleccionados.'
-        : isCommittee
-        ? 'No tienes artículos asignados para evaluar.'
-        : isAuthor
-        ? 'No tienes artículos postulados ni como coautor.'
-        : 'No hay artículos postulados en la conferencia.';
+    const emptyArticlesMessage =
+        isCommittee || isAdmin
+            ? 'No se encontraron artículos.'
+            : hasFilters
+            ? 'No se encontraron artículos con los criterios seleccionados.'
+            : 'No tienes artículos postulados ni como coautor.';
 
     return (
         <div className="flex flex-col gap-6">

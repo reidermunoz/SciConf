@@ -77,11 +77,35 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
     };
 
     const currentCandidate = candidates.find((c) => c.id === currentUser?.id);
+    const isSelfAlreadyAssigned = Boolean(
+        currentCandidate && selectedIds.includes(currentCandidate.id)
+    );
+    const isSelfEvaluated = Boolean(
+        currentCandidate && evaluatedIds.includes(currentCandidate.id)
+    );
+    const isSelfLimitReached = Boolean(
+        currentCandidate && !isSelfAlreadyAssigned && selectedIds.length >= 3
+    );
     const isSelfDisabled =
         !currentCandidate ||
         currentCandidate.has_conflict ||
-        (currentCandidate.is_full && !selectedIds.includes(currentCandidate.id)) ||
-        evaluatedIds.includes(currentCandidate.id);
+        isSelfEvaluated ||
+        isSelfAlreadyAssigned ||
+        currentCandidate.is_full ||
+        isSelfLimitReached;
+    const selfTooltip = !currentCandidate
+        ? ''
+        : currentCandidate.has_conflict
+        ? 'Conflicto de interés: eres autor o coautor del artículo'
+        : isSelfEvaluated
+        ? 'Ya enviaste tu evaluación para este artículo'
+        : isSelfAlreadyAssigned
+        ? 'Ya estás asignado como jurado en este artículo'
+        : currentCandidate.is_full
+        ? 'Ya tienes 3 artículos asignados'
+        : isSelfLimitReached
+        ? 'Este artículo ya tiene 3 jurados seleccionados'
+        : 'Asignarte como jurado en este artículo';
 
     const handleSelfAssign = () => {
         if (!currentCandidate || isSelfDisabled) return;
@@ -188,15 +212,7 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                     </button>
                     {currentCandidate && (
                         <Tooltip
-                            text={
-                                currentCandidate.has_conflict
-                                    ? 'Conflicto de interés: eres autor o coautor del artículo'
-                                    : currentCandidate.is_full
-                                    ? 'Ya tienes 3 artículos asignados'
-                                    : evaluatedIds.includes(currentCandidate.id)
-                                    ? 'Ya enviaste tu evaluación'
-                                    : ''
-                            }
+                            text={selfTooltip}
                             position="bottom"
                             align="center"
                         >
@@ -205,12 +221,12 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                 onClick={handleSelfAssign}
                                 disabled={loading || saving || isSelfDisabled}
                                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                                    selectedIds.includes(currentUser.id)
+                                    isSelfAlreadyAssigned
                                         ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                                         : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                                 }`}
                             >
-                                {selectedIds.includes(currentUser.id) ? (
+                                {isSelfAlreadyAssigned ? (
                                     <>
                                         <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                                         <span>Autoasignado</span>
