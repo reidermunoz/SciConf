@@ -12,23 +12,23 @@ import UploadVersionModal from '../../components/articles/UploadVersionModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { TableSkeleton } from '../../components/ui/Skeletons';
 import UserAvatar from '../../components/ui/UserAvatar';
+import Pagination from '../../components/ui/Pagination';
+
+const ARTICLES_PAGE_SIZE = 10;
 
 const ARTICLE_STATUS_OPTIONS = [
     { value: 'POSTULADO', label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
     { value: 'EN_REVISION', label: 'EN REVISIÓN', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
     { value: 'ACEPTADO', label: 'ACEPTADO', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     { value: 'RECHAZADO', label: 'RECHAZADO', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+    { value: 'CORRECCION_ENTREGADA', label: 'CORRECCIÓN ENTREGADA', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
     { value: 'CON_AVAL_PRESENTACION', label: 'CON AVAL PARA PRESENTACIÓN', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    { value: 'FINAL_ENTREGADO', label: 'VERSIÓN FINAL ENTREGADA', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
     { value: 'CON_AVAL_PUBLICACION', label: 'CON AVAL PARA PUBLICACIÓN', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
 ];
 
-const EXTRA_STATUS_BADGES = {
-    CORRECCION_ENTREGADA: { label: 'CORRECCIÓN ENTREGADA', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-    FINAL_ENTREGADO: { label: 'VERSIÓN FINAL ENTREGADA', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-};
-
 const getStatusBadge = (status) => {
-    const found = ARTICLE_STATUS_OPTIONS.find((opt) => opt.value === status) || EXTRA_STATUS_BADGES[status];
+    const found = ARTICLE_STATUS_OPTIONS.find((opt) => opt.value === status);
     return found || { label: status || 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' };
 };
 
@@ -48,6 +48,7 @@ export default function Articles() {
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [thematicFilter, setThematicFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
 
     // Estados para controlar los modales
     const [isCreateOrEditOpen, setIsCreateOrEditOpen] = useState(false);
@@ -178,6 +179,23 @@ export default function Articles() {
         setIsUploadOpen(true);
     };
     const showLoading = loading || loadedRole !== activeRole;
+    const totalPages = Math.max(1, Math.ceil(articles.length / ARTICLES_PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedArticles = articles.slice(
+        (safePage - 1) * ARTICLES_PAGE_SIZE,
+        safePage * ARTICLES_PAGE_SIZE
+    );
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [debouncedSearch, thematicFilter, statusFilter, activeRole]);
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
+
     const hasFilters = Boolean(search || thematicFilter || statusFilter !== '');
     const emptyArticlesMessage =
         isCommittee || isAdmin
@@ -323,7 +341,7 @@ export default function Articles() {
                                     </td>
                                 </tr>
                             ) : (
-                                articles.map((article) => (
+                                paginatedArticles.map((article) => (
                                     <tr key={article.id} className="hover:bg-slate-50/80 transition">
                                         
                                         {/* Título */}
@@ -520,6 +538,15 @@ export default function Articles() {
                         </tbody>
                     </table>
                 </div>
+                {!showLoading && (
+                    <Pagination
+                        currentPage={safePage}
+                        totalItems={articles.length}
+                        pageSize={ARTICLES_PAGE_SIZE}
+                        onPageChange={setCurrentPage}
+                        itemLabel="artículos"
+                    />
+                )}
             </div>
             
             {/* Modales */}

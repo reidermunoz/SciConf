@@ -1,9 +1,12 @@
+from datetime import timedelta
 from rest_framework import serializers
 from .models import (
-    Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
-    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, Notification,
+    Conference, Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline,
+    ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus, Notification,
 )
-from .services import validate_session_rules, validate_slot_rules, times_overlap
+from .services import (
+    validate_session_rules, validate_slot_rules, times_overlap, resolve_request_conference,
+)
 from django.contrib.auth import get_user_model
 from users.permissions import (
     ACTIVE_ROLE_ADMIN,
@@ -14,15 +17,65 @@ from users.serializers import resolve_user_avatar_url
 
 User = get_user_model()
 
+class ConferenceSerializer(serializers.ModelSerializer):
+    articles_count = serializers.SerializerMethodField()
+    agenda_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Conference
+        fields = [
+            'id', 'name', 'year', 'description', 'is_active',
+            'articles_count', 'agenda_status', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_articles_count(self, obj):
+        if hasattr(obj, 'active_articles_count'):
+            return obj.active_articles_count
+        return obj.articles.filter(is_active=True).count()
+
+    def get_agenda_status(self, obj):
+        schedule_cfg = getattr(obj, 'schedule_config', None)
+        if schedule_cfg:
+            return schedule_cfg.agenda_status
+        return AgendaStatus.BORRADOR
+
+    def validate_year(self, value):
+        if value < 2000 or value > 2100:
+            raise serializers.ValidationError('El año de la conferencia debe estar entre 2000 y 2100.')
+        return value
+
+
 class ConferenceDeadlineSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConferenceDeadline
         fields = '__all__'
+        read_only_fields = ['conference']
 
     def validate_copyright_template(self, value):
         if value and not value.name.lower().endswith('.pdf'):
             raise serializers.ValidationError('La plantilla de copyright debe estar en formato PDF (.pdf).')
         return value
+
+    def validate(self, attrs):
+        submissions = attrs.get('submissions_deadline', getattr(self.instance, 'submissions_deadline', None))
+        reviews = attrs.get('reviews_deadline', getattr(self.instance, 'reviews_deadline', None))
+        corrections = attrs.get('corrections_deadline', getattr(self.instance, 'corrections_deadline', None))
+        final = attrs.get('final_deadline', getattr(self.instance, 'final_deadline', None))
+
+        if submissions and reviews and reviews <= submissions:
+            raise serializers.ValidationError({
+                'reviews_deadline': 'La fecha límite de revisiones debe ser posterior al cierre de postulaciones.'
+            })
+        if reviews and corrections and corrections <= reviews:
+            raise serializers.ValidationError({
+                'corrections_deadline': 'La fecha límite de correcciones debe ser posterior al cierre de revisiones.'
+            })
+        if corrections and final and final <= corrections:
+            raise serializers.ValidationError({
+                'final_deadline': 'La fecha límite de versión final debe ser posterior al cierre de correcciones.'
+            })
+        return attrs
 
 class ArticleVersionSerializer(serializers.ModelSerializer):
     class Meta:
@@ -176,13 +229,13 @@ class ArticleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Article
         fields = [
-            'id', 'title', 'abstract', 'keywords', 'thematic_line',
+            'id', 'conference', 'title', 'abstract', 'keywords', 'thematic_line',
             'author', 'author_name', 'author_email', 'author_institution', 'author_avatar',
             'status', 'is_active', 'deactivation_reason', 'created_at', 'updated_at',
             'versions', 'coauthors', 'reviews'
         ]
         read_only_fields = [
-            'author', 'author_name', 'author_email', 'author_institution', 'author_avatar', 'status',
+            'conference', 'author', 'author_name', 'author_email', 'author_institution', 'author_avatar', 'status',
             'is_active', 'deactivation_reason', 'created_at', 'updated_at'
         ]
         
@@ -200,13 +253,13 @@ class ConferenceScheduleConfigSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConferenceScheduleConfig
         fields = [
-            'id', 'start_date', 'end_date',
+            'id', 'conference', 'start_date', 'end_date',
             'daily_start_time', 'daily_end_time',
             'lunch_start_time', 'lunch_end_time',
             'presentation_duration_minutes',
             'agenda_status', 'published_at',
         ]
-        read_only_fields = ['published_at']
+        read_only_fields = ['conference', 'published_at']
 
     def validate(self, attrs):
         start_date = attrs.get('start_date', getattr(self.instance, 'start_date', None))
@@ -224,6 +277,23 @@ class ConferenceScheduleConfigSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'end_date': 'La fecha de finalización debe ser igual o posterior a la fecha de inicio.'
             })
+        if start_date and start_date.weekday() >= 5:
+            raise serializers.ValidationError({
+                'start_date': 'La conferencia debe realizarse en días hábiles de lunes a viernes.'
+            })
+        if end_date and end_date.weekday() >= 5:
+            raise serializers.ValidationError({
+                'end_date': 'La fecha de finalización debe caer entre lunes y viernes.'
+            })
+        if start_date and end_date:
+            span_days = (end_date - start_date).days
+            if span_days > 4 or any(
+                (start_date + timedelta(days=offset)).weekday() >= 5
+                for offset in range(span_days + 1)
+            ):
+                raise serializers.ValidationError({
+                    'end_date': 'El rango de la conferencia debe corresponder a una semana hábil de lunes a viernes.'
+                })
         if daily_start and daily_end and daily_start >= daily_end:
             raise serializers.ValidationError({
                 'daily_end_time': 'La hora de fin de la jornada diaria debe ser posterior a la hora de inicio.'
@@ -247,16 +317,34 @@ class ConferenceScheduleConfigSerializer(serializers.ModelSerializer):
 class RoomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Room
-        fields = ['id', 'name', 'capacity', 'is_active']
+        fields = ['id', 'conference', 'name', 'capacity', 'is_active']
+        read_only_fields = ['conference']
 
     def validate_capacity(self, value):
         if value <= 0:
             raise serializers.ValidationError('La capacidad de la sala debe ser mayor que cero.')
         return value
 
+    def validate_name(self, value):
+        clean_name = (value or '').strip()
+        request = self.context.get('request')
+        conf = (
+            getattr(self.instance, 'conference', None)
+            if self.instance
+            else resolve_request_conference(request)
+        )
+        qs = Room.objects.filter(conference=conf, name__iexact=clean_name)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Ya existe una sala con este nombre en esta edición.')
+        return clean_name
+
 
 class AgendaSlotSerializer(serializers.ModelSerializer):
     article_title = serializers.CharField(source='article.title', read_only=True)
+    article_abstract = serializers.CharField(source='article.abstract', read_only=True)
+    article_keywords = serializers.CharField(source='article.keywords', read_only=True)
     article_thematic_line = serializers.CharField(source='article.thematic_line', read_only=True)
     article_status = serializers.CharField(source='article.status', read_only=True)
     author_id = serializers.IntegerField(source='article.author_id', read_only=True)
@@ -274,7 +362,8 @@ class AgendaSlotSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'session', 'session_title', 'session_date',
             'room_id', 'room_name',
-            'article', 'article_title', 'article_thematic_line', 'article_status',
+            'article', 'article_title', 'article_abstract', 'article_keywords',
+            'article_thematic_line', 'article_status',
             'author_id', 'author_name', 'author_email', 'author_avatar', 'coauthors',
             'presenter', 'start_time', 'end_time', 'order',
             'created_at', 'updated_at',
@@ -337,12 +426,12 @@ class AgendaSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = AgendaSession
         fields = [
-            'id', 'title', 'thematic_line',
+            'id', 'conference', 'title', 'thematic_line',
             'room', 'room_name', 'room_capacity',
             'date', 'start_time', 'end_time',
             'slots', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['conference', 'created_at', 'updated_at']
 
     def validate(self, attrs):
         room = attrs.get('room', getattr(self.instance, 'room', None))
@@ -362,18 +451,3 @@ class AgendaSessionSerializer(serializers.ModelSerializer):
         if not ok:
             raise serializers.ValidationError({'error': err_msg})
         return attrs
-
-
-class NotificationSerializer(serializers.ModelSerializer):
-    article_title = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Notification
-        fields = [
-            'id', 'recipient', 'target_role', 'article', 'article_title',
-            'type', 'title', 'message', 'is_read', 'created_at',
-        ]
-        read_only_fields = fields
-
-    def get_article_title(self, obj):
-        return obj.article.title if obj.article_id and obj.article else None

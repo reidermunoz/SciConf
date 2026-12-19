@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
+    ConferenceViewSet,
     ArticleViewSet, ArticleReviewViewSet, ConferenceDeadlineViewSet,
     ConferenceScheduleConfigViewSet, RoomViewSet,
     AgendaSessionViewSet, AgendaSlotViewSet, AgendaManagementViewSet,
@@ -8,6 +9,7 @@ from .views import (
 )
 
 router = DefaultRouter()
+router.register(r'conferences', ConferenceViewSet, basename='conference')
 router.register(r'articles', ArticleViewSet, basename='article')
 router.register(r'reviews', ArticleReviewViewSet, basename='review')
 router.register(r'deadlines', ConferenceDeadlineViewSet, basename='deadline')

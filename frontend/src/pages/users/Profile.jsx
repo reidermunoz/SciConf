@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import toast from "react-hot-toast";
 import useAuth, { ROLES } from "../../hooks/useAuth";
 import { getUser, updateUser as updateUserApi } from "../../api/userApi";
+import { THEMATIC_LINES } from "../../api/articleApi";
 import PasswordInput from "../../components/common/PasswordInput";
 import { ProfileSkeleton } from "../../components/ui/Skeletons";
 import UserAvatar from "../../components/ui/UserAvatar";
@@ -77,6 +78,7 @@ export default function Profile() {
         phone: "",
         institution: "",
         avatar: "",
+        expertise_lines: [],
         current_password: "",
         password: "",
         confirm_password: "",
@@ -111,6 +113,9 @@ export default function Profile() {
                         phone: response.data.phone || "",
                         institution: response.data.institution || "",
                         avatar: resolvedAvatar,
+                        expertise_lines: Array.isArray(response.data.expertise_lines)
+                            ? response.data.expertise_lines
+                            : [],
                         current_password: "",
                         password: "",
                         confirm_password: "",
@@ -144,6 +149,7 @@ export default function Profile() {
                         phone: user.phone || "",
                         institution: user.institution || "",
                         avatar: user.avatar || "",
+                        expertise_lines: Array.isArray(user.expertise_lines) ? user.expertise_lines : [],
                         current_password: "",
                         password: "",
                         confirm_password: "",
@@ -336,6 +342,7 @@ export default function Profile() {
             phone: formData.phone.trim(),
             institution: formData.institution.trim(),
             avatar: formData.avatar || "",
+            expertise_lines: formData.expertise_lines || [],
         };
 
         if (formData.password) {
@@ -356,6 +363,9 @@ export default function Profile() {
                 phone: response.data.phone,
                 institution: response.data.institution,
                 avatar: savedAvatar,
+                expertise_lines: Array.isArray(response.data.expertise_lines)
+                    ? response.data.expertise_lines
+                    : [],
             };
 
             // Actualiza localStorage y el estado global en toda la aplicación
@@ -369,6 +379,9 @@ export default function Profile() {
                 phone: response.data.phone || "",
                 institution: response.data.institution || "",
                 avatar: savedAvatar,
+                expertise_lines: Array.isArray(response.data.expertise_lines)
+                    ? response.data.expertise_lines
+                    : [],
                 current_password: "",
                 password: "",
                 confirm_password: "",
@@ -420,6 +433,25 @@ export default function Profile() {
             : [];
 
     const currentActiveRole = activeRole || assignedRoles[0] || "";
+    const hasCommitteeRole = assignedRoles.some(
+        (r) => r === ROLES.COMMITTEE || r === "Miembro del Comité Científico"
+    );
+
+    const handleToggleExpertise = (line) => {
+        setFormData((prev) => {
+            const current = prev.expertise_lines || [];
+            const next = current.includes(line)
+                ? current.filter((item) => item !== line)
+                : [...current, line];
+            return { ...prev, expertise_lines: next };
+        });
+    };
+
+    const expertiseChanged = Boolean(
+        initialData &&
+            JSON.stringify([...(formData.expertise_lines || [])].sort()) !==
+                JSON.stringify([...(initialData.expertise_lines || [])].sort())
+    );
 
     // Detectar si los valores actuales difieren de los datos originales del perfil
     const hasProfileChanges = Boolean(
@@ -429,7 +461,8 @@ export default function Profile() {
                 formData.first_name !== initialData.first_name ||
                 formData.last_name !== initialData.last_name ||
                 formData.phone !== initialData.phone ||
-                formData.institution !== initialData.institution)
+                formData.institution !== initialData.institution ||
+                expertiseChanged)
     );
     const hasPasswordChanges = Boolean(
         formData.current_password || formData.password || formData.confirm_password
@@ -865,6 +898,39 @@ export default function Profile() {
                                         </div>
                                     </div>
                                 </div>
+
+                                {hasCommitteeRole && (
+                                    <>
+                                        <div className="border-t border-slate-100" />
+                                        <div>
+                                            <h4 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
+                                                Líneas temáticas de experticia (Comité Científico)
+                                            </h4>
+                                            <p className="mb-3 text-xs text-slate-500">
+                                                Selecciona tus áreas de especialidad para que el sistema te sugiera en artículos afines.
+                                            </p>
+                                            <div className="flex flex-wrap gap-2">
+                                                {THEMATIC_LINES.map((line) => {
+                                                    const selected = (formData.expertise_lines || []).includes(line);
+                                                    return (
+                                                        <button
+                                                            key={line}
+                                                            type="button"
+                                                            onClick={() => handleToggleExpertise(line)}
+                                                            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                                                                selected
+                                                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                                                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                                            }`}
+                                                        >
+                                                            {selected ? "✓ " : ""}{line}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
 
                                 {/* Botones de acción con detección de cambios (isDirty) */}
                                 <div className="mt-2 flex flex-col-reverse items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex-row">

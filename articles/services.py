@@ -15,7 +15,7 @@ from users.permissions import (
 )
 from users.serializers import resolve_user_avatar_url
 from .models import (
-    Article, ArticleStatus, ThematicLine, ArticleReview, ConferenceDeadline,
+    Conference, Article, ArticleStatus, ThematicLine, ArticleReview, ConferenceDeadline,
     ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, AgendaStatus,
     Notification, NotificationTargetRole, NotificationType,
 )
@@ -24,27 +24,70 @@ User = get_user_model()
 
 COMMITTEE_ROLE_NAMES = ['Miembro Comité Científico', 'Miembro del Comité Científico']
 
-def get_conference_deadlines():
-    """Obtiene la configuración de fechas límite activa."""
-    return ConferenceDeadline.objects.first()
 
-def can_submit_or_edit_initial_version():
+def get_default_conference():
+    """Retorna la edición de conferencia activa por defecto (crea SciConf 2026 si no existe)."""
+    return Conference.get_default()
+
+
+def resolve_request_conference(request):
+    """
+    Resuelve la edición de conferencia activa para la petición a partir de:
+    1. Query param `?conference=<id>` o `?conference_id=<id>`
+    2. Header `X-Conference-Id`
+    3. Edición activa por defecto (`Conference.get_default()`)
+    """
+    if request is not None:
+        query_params = getattr(request, 'query_params', None) or getattr(request, 'GET', {})
+        headers = getattr(request, 'headers', {})
+        raw_id = (
+            query_params.get('conference')
+            or query_params.get('conference_id')
+            or headers.get('X-Conference-Id')
+        )
+        if raw_id:
+            try:
+                conf = Conference.objects.filter(id=int(raw_id)).first()
+                if conf:
+                    return conf
+            except (TypeError, ValueError):
+                pass
+    return get_default_conference()
+
+
+def get_conference_deadlines(conference=None):
+    """Obtiene la configuración de fechas límite activa para una edición de conferencia."""
+    conf = conference or get_default_conference()
+    return ConferenceDeadline.objects.filter(conference=conf).first()
+
+
+def can_submit_or_edit_initial_version(conference=None):
     """Valida si aún está abierto el periodo de postulaciones iniciales."""
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(conference)
     if not deadline:
         return True  # Si no se han definido fechas, se permite
     return timezone.now() <= deadline.submissions_deadline
 
-def can_submit_corrections():
+
+def can_submit_evaluation(conference=None):
+    """Valida si aún está abierto el periodo de evaluaciones de jurados."""
+    deadline = get_conference_deadlines(conference)
+    if not deadline or not deadline.reviews_deadline:
+        return True
+    return timezone.now() <= deadline.reviews_deadline
+
+
+def can_submit_corrections(conference=None):
     """Valida si aún está abierto el periodo de entrega de correcciones."""
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(conference)
     if not deadline:
         return True
     return timezone.now() <= deadline.corrections_deadline
 
-def can_submit_final_version():
+
+def can_submit_final_version(conference=None):
     """Valida si aún está abierto el periodo de entrega final con copyright."""
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(conference)
     if not deadline:
         return True
     return timezone.now() <= deadline.final_deadline
@@ -71,6 +114,12 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
     coauthor_emails = _get_article_conflict_emails(article)
     newly_assigned_users = []
 
+    article_conf = article.conference or get_default_conference()
+    active_conf_review_q = Q(
+        article_reviews__article__is_active=True,
+        article_reviews__article__conference=article_conf,
+    )
+
     if evaluator_ids is None:
         if len(existing_ids) >= 3:
             return False, "El artículo ya tiene 3 evaluadores asignados."
@@ -85,10 +134,13 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
             .annotate(
                 thematic_reviews_count=Count(
                     'article_reviews',
-                    filter=Q(article_reviews__article__thematic_line=article.thematic_line),
+                    filter=Q(
+                        article_reviews__article__is_active=True,
+                        article_reviews__article__thematic_line=article.thematic_line,
+                    ),
                     distinct=True,
                 ),
-                total_assigned_count=Count('article_reviews', distinct=True),
+                total_assigned_count=Count('article_reviews', filter=active_conf_review_q, distinct=True),
             )
             .distinct()
         )
@@ -101,14 +153,29 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
                 False,
                 f"No hay suficientes jurados elegibles sin conflicto de interés y con cupo disponible (< 3 asignados). Disponibles: {len(eligible_members)}.",
             )
-        # Priorizar afinidad temática y luego selección aleatoria dentro del nivel de afinidad
-        thematic_matches = [m for m in eligible_members if m.thematic_reviews_count > 0]
-        other_eligible = [m for m in eligible_members if m.thematic_reviews_count == 0]
-        if len(thematic_matches) >= slots_needed:
-            selected_new = random.sample(thematic_matches, slots_needed)
-        else:
-            remaining = slots_needed - len(thematic_matches)
-            selected_new = thematic_matches + random.sample(other_eligible, remaining)
+        # Priorizar experticia temática declarada, luego historial en la temática y finalmente selección aleatoria
+        def _has_expertise(member):
+            lines = getattr(member, 'expertise_lines', None) or []
+            return article.thematic_line in lines
+
+        declared_experts = [m for m in eligible_members if _has_expertise(m)]
+        thematic_matches = [
+            m for m in eligible_members
+            if not _has_expertise(m) and m.thematic_reviews_count > 0
+        ]
+        other_eligible = [
+            m for m in eligible_members
+            if not _has_expertise(m) and m.thematic_reviews_count == 0
+        ]
+        selected_new = []
+        for pool in (declared_experts, thematic_matches, other_eligible):
+            remaining = slots_needed - len(selected_new)
+            if remaining <= 0:
+                break
+            if len(pool) >= remaining:
+                selected_new.extend(random.sample(pool, remaining))
+            else:
+                selected_new.extend(pool)
         target_ids = list(existing_ids) + [m.id for m in selected_new]
         newly_assigned_users = selected_new
     else:
@@ -134,7 +201,7 @@ def assign_evaluators_to_article(article, evaluator_ids=None):
                 roles__name__in=COMMITTEE_ROLE_NAMES,
                 is_active=True,
             )
-            .annotate(total_assigned_count=Count('article_reviews', distinct=True))
+            .annotate(total_assigned_count=Count('article_reviews', filter=active_conf_review_q, distinct=True))
             .distinct()
         )
         if len(selected_users) != len(unique_ids):
@@ -279,14 +346,52 @@ def notify_evaluators_corrected_version(article):
     )
 
 
+def _send_email_batch(messages):
+    """Envía un lote de correos reutilizando una conexión; asíncrono en SMTP y síncrono en tests."""
+    if not messages:
+        return
+
+    def _send():
+        try:
+            conn = get_connection(fail_silently=True)
+            conn.send_messages(messages)
+        except Exception:
+            pass
+
+    backend_name = (getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    if 'smtp' in backend_name:
+        threading.Thread(target=_send, daemon=True).start()
+    else:
+        _send()
+
+
+def _send_article_decision_emails(article, subject, body):
+    """Envía correo de decisión sobre un artículo al autor principal y coautores."""
+    recipients = _collect_article_recipients(article)
+    if not recipients:
+        return 0
+    messages = [
+        EmailMessage(
+            subject=subject,
+            body=body,
+            from_email=None,
+            to=[email],
+        )
+        for email in recipients
+    ]
+    _send_email_batch(messages)
+    return len(messages)
+
+
 def notify_on_evaluation_submitted(review, previous_status):
     """
-    Crea notificaciones In-App al registrar una evaluación de jurado:
-    - Autor (y coautores): artículo calificado, requiere correcciones (ACEPTADO) o dictamen final.
+    Crea notificaciones In-App y envía correo en decisiones definitivas al registrar una evaluación:
+    - Autor (y coautores): artículo calificado, aceptado (requiere correcciones) o rechazado.
     - Administradores: si todos los jurados asignados ya completaron su evaluación.
     """
     article = review.article
     author_users = _get_article_author_users(article)
+    deadline = get_conference_deadlines(getattr(article, 'conference', None))
 
     if article.status == ArticleStatus.ACEPTADO and previous_status != ArticleStatus.ACEPTADO:
         notif_type = NotificationType.CORRECTIONS_REQUIRED
@@ -295,12 +400,41 @@ def notify_on_evaluation_submitted(review, previous_status):
             f'Tu artículo "{article.title}" fue aceptado por el comité y requiere '
             f'subir la versión corregida para optar al aval de presentación.'
         )
+        corr_fmt = _format_deadline_local(deadline.corrections_deadline) if deadline else None
+        deadline_line = f"  • Fecha límite de correcciones: {corr_fmt}\n" if corr_fmt else ""
+        _send_article_decision_emails(
+            article,
+            subject=f'Decisión SciConf · Artículo ACEPTADO: {article.title}',
+            body=(
+                f"Estimado(a) autor(a),\n\n"
+                f"Nos complace informarte que tu artículo ha sido ACEPTADO para la conferencia SciConf:\n\n"
+                f"  • Título: {article.title}\n"
+                f"  • Línea temática: {article.thematic_line}\n"
+                f"  • Estado actual: ACEPTADO\n"
+                f"{deadline_line}\n"
+                f"Ingresa al módulo 'Versiones y revisiones' en SciConf para consultar la retroalimentación "
+                f"anónima de los evaluadores y subir tu versión corregida para presentación.\n"
+            ),
+        )
     elif article.status == ArticleStatus.RECHAZADO and previous_status != ArticleStatus.RECHAZADO:
         notif_type = NotificationType.ARTICLE_GRADED
         title = 'Dictamen final registrado'
         message = (
             f'Tu artículo "{article.title}" completó su evaluación con dictamen de No aprobado. '
             f'Consulta la retroalimentación en Versiones y revisiones.'
+        )
+        _send_article_decision_emails(
+            article,
+            subject=f'Decisión SciConf · Resultado de evaluación: {article.title}',
+            body=(
+                f"Estimado(a) autor(a),\n\n"
+                f"Te informamos que el proceso de evaluación de tu artículo ha finalizado:\n\n"
+                f"  • Título: {article.title}\n"
+                f"  • Línea temática: {article.thematic_line}\n"
+                f"  • Dictamen: RECHAZADO (No aprobado para esta edición)\n\n"
+                f"Puedes consultar los comentarios anónimos de retroalimentación ingresando al módulo "
+                f"'Versiones y revisiones' en SciConf.\n"
+            ),
         )
     else:
         notif_type = NotificationType.ARTICLE_GRADED
@@ -330,9 +464,10 @@ def notify_on_evaluation_submitted(review, previous_status):
 
 
 def notify_on_presentation_endorsement(review, approved, previous_status):
-    """Notifica al autor (y coautores) sobre el resultado del aval de presentación."""
+    """Notifica al autor (y coautores) In-App y por correo sobre el resultado del aval de presentación."""
     article = review.article
     author_users = _get_article_author_users(article)
+    deadline = get_conference_deadlines(getattr(article, 'conference', None))
 
     if not approved:
         notif_type = NotificationType.CORRECTIONS_REQUIRED
@@ -340,6 +475,16 @@ def notify_on_presentation_endorsement(review, approved, previous_status):
         message = (
             f'Un jurado indicó que la versión corregida de "{article.title}" '
             f'requiere ajustes adicionales antes del aval de presentación.'
+        )
+        _send_article_decision_emails(
+            article,
+            subject=f'Actualización SciConf · Ajustes requeridos en versión corregida: {article.title}',
+            body=(
+                f"Estimado(a) autor(a),\n\n"
+                f"Uno de los evaluadores indicó que la versión corregida de tu artículo '{article.title}' "
+                f"aún requiere ajustes para otorgar el aval de presentación.\n\n"
+                f"Ingresa al módulo 'Versiones y revisiones' en SciConf para revisar el estado de tu artículo.\n"
+            ),
         )
     elif (
         article.status == ArticleStatus.CON_AVAL_PRESENTACION
@@ -349,6 +494,22 @@ def notify_on_presentation_endorsement(review, approved, previous_status):
         title = 'Aval para presentación otorgado'
         message = (
             f'Tu artículo "{article.title}" recibió el aval para presentación en la conferencia.'
+        )
+        final_fmt = _format_deadline_local(deadline.final_deadline) if deadline else None
+        deadline_line = f"  • Fecha límite versión final y copyright: {final_fmt}\n" if final_fmt else ""
+        _send_article_decision_emails(
+            article,
+            subject=f'Decisión SciConf · CON AVAL PARA PRESENTACIÓN: {article.title}',
+            body=(
+                f"Estimado(a) autor(a),\n\n"
+                f"Tu artículo ha recibido el AVAL PARA PRESENTACIÓN en la conferencia SciConf:\n\n"
+                f"  • Título: {article.title}\n"
+                f"  • Línea temática: {article.thematic_line}\n"
+                f"  • Estado actual: CON AVAL PARA PRESENTACIÓN\n"
+                f"{deadline_line}\n"
+                f"Tu ponencia ya es elegible para ser programada en la agenda oficial. Posteriormente podrás "
+                f"subir la versión final junto con el documento firmado de cesión de copyright.\n"
+            ),
         )
     else:
         notif_type = NotificationType.ARTICLE_GRADED
@@ -368,7 +529,7 @@ def notify_on_presentation_endorsement(review, approved, previous_status):
 
 
 def notify_on_publication_endorsement(review):
-    """Notifica al autor (y coautores) cuando el artículo recibe el aval de publicación."""
+    """Notifica al autor (y coautores) In-App y por correo cuando el artículo recibe el aval de publicación."""
     article = review.article
     create_notifications(
         recipients=_get_article_author_users(article),
@@ -378,6 +539,18 @@ def notify_on_publication_endorsement(review):
         message=f'Tu artículo "{article.title}" recibió el aval final para publicación.',
         article=article,
     )
+    _send_article_decision_emails(
+        article,
+        subject=f'Decisión SciConf · CON AVAL PARA PUBLICACIÓN: {article.title}',
+        body=(
+            f"Estimado(a) autor(a),\n\n"
+            f"¡Felicitaciones! Tu artículo ha recibido el AVAL FINAL PARA PUBLICACIÓN en SciConf:\n\n"
+            f"  • Título: {article.title}\n"
+            f"  • Línea temática: {article.thematic_line}\n"
+            f"  • Estado actual: CON AVAL PARA PUBLICACIÓN\n\n"
+            f"Tu versión final y el documento de cesión de copyright han sido validados exitosamente.\n"
+        ),
+    )
 
 
 def _notify_assigned_evaluators(article, evaluator_ids, evaluators=None):
@@ -385,7 +558,7 @@ def _notify_assigned_evaluators(article, evaluator_ids, evaluators=None):
     Crea notificaciones In-App y envía un correo de notificación a cada evaluador recién
     asignado reutilizando una única conexión SMTP en segundo plano cuando el backend es SMTP.
     """
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(getattr(article, 'conference', None))
     deadline_fmt = _format_deadline_local(deadline.reviews_deadline) if deadline else None
     deadline_line = (
         f"Fecha límite de revisión: {deadline_fmt}\n"
@@ -452,19 +625,21 @@ def _notify_assigned_evaluators(article, evaluator_ids, evaluators=None):
 # HU-31: Recordatorios a los evaluadores con evaluaciones pendientes
 # ---------------------------------------------------------------------------
 
-def get_pending_reviews():
+def get_pending_reviews(conference=None):
     """
-    Evaluaciones asignadas que el jurado todavía no ha entregado.
+    Evaluaciones asignadas que el jurado todavía no ha entregado en la edición indicada.
     Una evaluación está pendiente si aún no tiene decisión (is_approved) ni
     fecha de evaluación (reviewed_at). Se ignoran artículos deshabilitados y
     jurados inactivos o sin correo.
     """
+    conf = conference or get_default_conference()
     return (
         ArticleReview.objects
         .filter(
             is_approved__isnull=True,
             reviewed_at__isnull=True,
             article__is_active=True,
+            article__conference=conf,
             evaluator__is_active=True,
         )
         .exclude(evaluator__email__isnull=True)
@@ -474,10 +649,10 @@ def get_pending_reviews():
     )
 
 
-def group_pending_reviews_by_evaluator():
+def group_pending_reviews_by_evaluator(conference=None):
     """Agrupa las evaluaciones pendientes por jurado: [{evaluator, articles}]."""
     grouped = {}
-    for review in get_pending_reviews():
+    for review in get_pending_reviews(conference=conference):
         entry = grouped.setdefault(review.evaluator_id, {
             'evaluator': review.evaluator,
             'articles': [],
@@ -486,25 +661,25 @@ def group_pending_reviews_by_evaluator():
     return list(grouped.values())
 
 
-def can_send_review_reminders():
+def can_send_review_reminders(conference=None):
     """
     Los recordatorios solo tienen sentido ANTES de la fecha límite de revisión.
     Devuelve (permitido, mensaje).
     """
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(conference)
     if deadline and deadline.reviews_deadline and timezone.now() > deadline.reviews_deadline:
         return False, 'La fecha límite de revisiones ya pasó; no se pueden enviar recordatorios.'
     return True, ''
 
 
-def send_review_reminders(evaluator_ids=None):
+def send_review_reminders(evaluator_ids=None, conference=None):
     """
     Envía UN correo por jurado con la lista de sus artículos pendientes.
     Si se especifica `evaluator_ids`, notifica únicamente a esos jurados.
     No se envía nada a quienes ya entregaron todas sus evaluaciones.
     Devuelve un resumen: {'sent': n, 'failed': [...], 'evaluators': [...], 'pending_reviews': n}.
     """
-    deadline = get_conference_deadlines()
+    deadline = get_conference_deadlines(conference)
     deadline_fmt = _format_deadline_local(deadline.reviews_deadline) if deadline else None
     deadline_line = (
         f"Fecha límite de revisión: {deadline_fmt}\n\n"
@@ -512,7 +687,7 @@ def send_review_reminders(evaluator_ids=None):
         else ""
     )
 
-    entries = group_pending_reviews_by_evaluator()
+    entries = group_pending_reviews_by_evaluator(conference=conference)
     if evaluator_ids is not None:
         target_ids = set(evaluator_ids)
         entries = [entry for entry in entries if entry['evaluator'].id in target_ids]
@@ -582,6 +757,7 @@ def suggest_evaluators_for_article(article, current_user=None, request=None):
         article.reviews.filter(is_approved__isnull=False).values_list('evaluator_id', flat=True)
     )
 
+    article_conf = article.conference or get_default_conference()
     candidates_qs = (
         User.objects.filter(
             roles__name__in=COMMITTEE_ROLE_NAMES,
@@ -590,10 +766,20 @@ def suggest_evaluators_for_article(article, current_user=None, request=None):
         .annotate(
             thematic_reviews_count=Count(
                 'article_reviews',
-                filter=Q(article_reviews__article__thematic_line=article.thematic_line),
+                filter=Q(
+                    article_reviews__article__is_active=True,
+                    article_reviews__article__thematic_line=article.thematic_line,
+                ),
                 distinct=True,
             ),
-            total_assigned_count=Count('article_reviews', distinct=True),
+            total_assigned_count=Count(
+                'article_reviews',
+                filter=Q(
+                    article_reviews__article__is_active=True,
+                    article_reviews__article__conference=article_conf,
+                ),
+                distinct=True,
+            ),
         )
         .distinct()
     )
@@ -605,12 +791,16 @@ def suggest_evaluators_for_article(article, current_user=None, request=None):
             (member.email or '').strip().lower() in coauthor_emails
         )
         is_full = (member.total_assigned_count >= 3) and not is_assigned
+        member_expertise = getattr(member, 'expertise_lines', None) or []
+        has_thematic_expertise = article.thematic_line in member_expertise
         candidates.append({
             'id': member.id,
             'username': member.username,
             'full_name': member.get_full_name() or member.username,
             'email': member.email,
             'avatar': resolve_user_avatar_url(getattr(member, 'avatar', None), request=request),
+            'expertise_lines': member_expertise,
+            'has_thematic_expertise': has_thematic_expertise,
             'thematic_reviews_count': member.thematic_reviews_count,
             'total_assigned_count': member.total_assigned_count,
             'is_current_user': bool(current_user and member.id == current_user.id),
@@ -619,10 +809,11 @@ def suggest_evaluators_for_article(article, current_user=None, request=None):
             'has_evaluated': member.id in evaluated_ids,
         })
 
-    # Priorizar elegibles (sin conflicto ni cupo lleno), luego afinidad temática y menor carga
+    # Priorizar elegibles (sin conflicto ni cupo lleno), luego experticia declarada, historial temático y menor carga
     candidates.sort(
         key=lambda c: (
             c['has_conflict'] or c['is_full'],
+            not c['has_thematic_expertise'],
             -c['thematic_reviews_count'],
             c['total_assigned_count'],
             c['full_name'].lower(),
@@ -646,12 +837,14 @@ def suggest_evaluators_for_article(article, current_user=None, request=None):
         'candidates': candidates,
     }
 
-def assign_evaluators_to_all_submitted():
+def assign_evaluators_to_all_submitted(conference=None):
     """
-    Asigna 3 jurados a todos los artículos en estado POSTULADO y activos.
+    Asigna 3 jurados a todos los artículos en estado POSTULADO y activos de la edición.
     Útil para ejecutar al cierre de la fecha límite de postulaciones.
     """
+    conf = conference or get_default_conference()
     articles = Article.objects.filter(
+        conference=conf,
         status=ArticleStatus.POSTULADO,
         is_active=True
     )
@@ -671,10 +864,22 @@ def assign_evaluators_to_all_submitted():
 def check_and_update_review_decision(article):
     """
     Evalúa las revisiones de los jurados:
-    - Si 2 o más evaluadores aprueban (is_approved=True) -> ACEPTADO.
-    - Si 2 o más evaluadores rechazan (is_approved=False) -> RECHAZADO.
+    - Según elicitación, se requieren las 3 evaluaciones completas antes de emitir el dictamen final.
+    - Una vez recibidas las 3 evaluaciones:
+      * Si 2 o más evaluadores aprueban (is_approved=True) -> ACEPTADO.
+      * Si 2 o más evaluadores rechazan (is_approved=False) -> RECHAZADO.
     """
+    total_assigned = article.reviews.count()
     reviews = article.reviews.filter(is_approved__isnull=False)
+    completed_count = reviews.count()
+
+    if total_assigned >= 3 and completed_count < total_assigned:
+        return (
+            False,
+            f"Evaluación registrada ({completed_count} de {total_assigned}). "
+            f"Se requieren las {total_assigned} evaluaciones completas para emitir la decisión final."
+        )
+
     approved_count = reviews.filter(is_approved=True).count()
     rejected_count = reviews.filter(is_approved=False).count()
     if approved_count >= 2:
@@ -729,9 +934,10 @@ ELIGIBLE_AGENDA_STATUSES = [
 ]
 
 
-def get_or_create_schedule_config():
-    """Obtiene o inicializa una configuración por defecto (lunes a viernes próximos)."""
-    config = ConferenceScheduleConfig.objects.first()
+def get_or_create_schedule_config(conference=None):
+    """Obtiene o inicializa una configuración por defecto (lunes a viernes próximos) para la edición."""
+    conf = conference or get_default_conference()
+    config = ConferenceScheduleConfig.objects.filter(conference=conf).first()
     if config:
         return config
     today = timezone.localdate()
@@ -739,6 +945,7 @@ def get_or_create_schedule_config():
     next_monday = today + timedelta(days=days_until_monday)
     next_friday = next_monday + timedelta(days=4)
     return ConferenceScheduleConfig.objects.create(
+        conference=conf,
         start_date=next_monday,
         end_date=next_friday,
         daily_start_time=time(8, 0),
@@ -797,7 +1004,12 @@ def validate_session_rules(room, session_date, start_time, end_time, thematic_li
     if room and not room.is_active:
         return False, f"La sala '{room.name}' se encuentra inactiva."
 
-    config = ConferenceScheduleConfig.objects.first()
+    conf = (
+        getattr(room, 'conference', None)
+        or (getattr(instance, 'conference', None) if instance else None)
+        or get_default_conference()
+    )
+    config = ConferenceScheduleConfig.objects.filter(conference=conf).first()
     if config:
         if session_date < config.start_date or session_date > config.end_date:
             return (
@@ -909,7 +1121,8 @@ def validate_slot_rules(session, article, start_time, end_time, presenter='', in
         )
 
     target_date = override_date or session.date
-    config = ConferenceScheduleConfig.objects.first()
+    conf = getattr(session, 'conference', None) or getattr(article, 'conference', None) or get_default_conference()
+    config = ConferenceScheduleConfig.objects.filter(conference=conf).first()
     if config:
         if target_date < config.start_date or target_date > config.end_date:
             return (
@@ -951,7 +1164,7 @@ def validate_slot_rules(session, article, start_time, end_time, presenter='', in
         AgendaSlot.objects
         .select_related('session__room', 'article__author')
         .prefetch_related('article__coauthors')
-        .filter(session__date=target_date)
+        .filter(session__date=target_date, session__conference=conf)
     )
     if instance and instance.pk:
         same_day_slots = same_day_slots.exclude(pk=instance.pk)
@@ -1013,24 +1226,25 @@ def _build_daily_blocks(config):
     return morning_blocks, afternoon_blocks
 
 
-def auto_generate_agenda():
+def auto_generate_agenda(conference=None):
     """
-    Genera automáticamente una propuesta inicial de agenda en estado BORRADOR:
+    Genera automáticamente una propuesta inicial de agenda en estado BORRADOR para la edición:
     - Agrupa los artículos activos y elegibles por línea temática.
     - Los distribuye en los días de la conferencia, salas activas y franjas disponibles
       (mañana y tarde, sin cruzar el almuerzo), asegurando que cada sesión tenga una sola
       línea temática y que ningún autor/ponente tenga cruces en salas paralelas.
     """
-    config = get_or_create_schedule_config()
+    conf = conference or get_default_conference()
+    config = get_or_create_schedule_config(conference=conf)
     if config.start_date > config.end_date:
         return False, "La fecha de inicio de la conferencia no puede ser posterior a la fecha de fin.", {}
 
-    active_rooms = list(Room.objects.filter(is_active=True).order_by('name'))
+    active_rooms = list(Room.objects.filter(conference=conf, is_active=True).order_by('name'))
     if not active_rooms:
-        # Si no hay salas creadas aún, crear 2 salas por defecto para facilitar la generación inicial
+        # Si no hay salas creadas aún en esta edición, crear 2 salas por defecto
         active_rooms = [
-            Room.objects.create(name='Auditorio Principal', capacity=120, is_active=True),
-            Room.objects.create(name='Sala Paralela B', capacity=60, is_active=True),
+            Room.objects.create(conference=conf, name='Auditorio Principal', capacity=120, is_active=True),
+            Room.objects.create(conference=conf, name='Sala Paralela B', capacity=60, is_active=True),
         ]
 
     morning_blocks, afternoon_blocks = _build_daily_blocks(config)
@@ -1045,7 +1259,7 @@ def auto_generate_agenda():
         Article.objects
         .select_related('author')
         .prefetch_related('coauthors')
-        .filter(is_active=True, status__in=ELIGIBLE_AGENDA_STATUSES)
+        .filter(conference=conf, is_active=True, status__in=ELIGIBLE_AGENDA_STATUSES)
         .order_by('thematic_line', 'created_at')
     )
 
@@ -1086,9 +1300,9 @@ def auto_generate_agenda():
     sessions_created = 0
 
     with transaction.atomic():
-        # Limpiar propuesta previa y pasar a BORRADOR
-        AgendaSlot.objects.all().delete()
-        AgendaSession.objects.all().delete()
+        # Limpiar propuesta previa de ESTA edición y pasar a BORRADOR
+        AgendaSlot.objects.filter(session__conference=conf).delete()
+        AgendaSession.objects.filter(conference=conf).delete()
         config.agenda_status = AgendaStatus.BORRADOR
         config.published_at = None
         config.save(update_fields=['agenda_status', 'published_at'])
@@ -1153,6 +1367,7 @@ def auto_generate_agenda():
             sess_end = assigned_in_segment[-1][1]
 
             session = AgendaSession.objects.create(
+                conference=conf,
                 title=f"Sesión {chosen_theme} #{seq_num}",
                 thematic_line=chosen_theme,
                 room=seg['room'],
@@ -1209,13 +1424,34 @@ def _collect_article_recipients(article):
 
 def notify_slot_authors(slot, is_update=False):
     """
-    Envía notificación por correo electrónico al autor y coautores de una ponencia
+    Envía notificación por correo electrónico y registra notificación In-App al autor y coautores
     cuando la agenda se publica o cuando su horario/sala se modifica estando PUBLICADA.
     Retorna la cantidad de correos enviados.
     """
     article = slot.article
     session = slot.session
     recipients = _collect_article_recipients(article)
+
+    notif_type = NotificationType.AGENDA_UPDATED if is_update else NotificationType.AGENDA_PUBLISHED
+    in_app_title = (
+        'Horario de ponencia actualizado'
+        if is_update
+        else 'Agenda oficial publicada'
+    )
+    in_app_message = (
+        f'Tu ponencia "{article.title}" fue {"reprogramada" if is_update else "programada"} '
+        f'en {session.room.name} el {session.date.strftime("%d/%m/%Y")} '
+        f'({slot.start_time.strftime("%H:%M")} - {slot.end_time.strftime("%H:%M")}).'
+    )
+    create_notifications(
+        recipients=_get_article_author_users(article),
+        target_role=NotificationTargetRole.AUTHOR,
+        notif_type=notif_type,
+        title=in_app_title,
+        message=in_app_message,
+        article=article,
+    )
+
     if not recipients:
         return 0
 
@@ -1243,21 +1479,28 @@ def notify_slot_authors(slot, is_update=False):
         f"Puedes consultar la agenda completa ingresando al módulo 'Agenda' en la plataforma SciConf.\n"
     )
 
-    sent = 0
-    for email in recipients:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=None,
-            recipient_list=[email],
-            fail_silently=True,
+    email_messages = [
+        EmailMessage(subject=subject, body=message, from_email=None, to=[email])
+        for email in recipients
+    ]
+    _send_email_batch(email_messages)
+    return len(email_messages)
+
+
+def notify_removed_slot_authors(article_title, thematic_line, recipients, old_details, article=None):
+    """Notifica por correo e In-App a los autores cuando su ponencia es retirada de una agenda publicada."""
+    if article is not None:
+        create_notifications(
+            recipients=_get_article_author_users(article),
+            target_role=NotificationTargetRole.AUTHOR,
+            notif_type=NotificationType.AGENDA_UPDATED,
+            title='Cambio en la programación de tu ponencia',
+            message=(
+                f'Tu ponencia "{article_title}" ({old_details}) fue retirada o reprogramada '
+                f'en la agenda oficial. Consulta el módulo Agenda.'
+            ),
+            article=article,
         )
-        sent += 1
-    return sent
-
-
-def notify_removed_slot_authors(article_title, thematic_line, recipients, old_details):
-    """Notifica a los autores cuando su ponencia es retirada o modificada de una agenda ya publicada."""
     if not recipients:
         return 0
     subject = f"Cambio en la programación de Agenda SciConf: {article_title}"
@@ -1268,30 +1511,26 @@ def notify_removed_slot_authors(article_title, thematic_line, recipients, old_de
         f"por el Comité Científico.\n\n"
         f"Por favor consulta el módulo 'Agenda' en SciConf para verificar el estado actualizado.\n"
     )
-    sent = 0
-    for email in recipients:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=None,
-            recipient_list=[email],
-            fail_silently=True,
-        )
-        sent += 1
-    return sent
+    email_messages = [
+        EmailMessage(subject=subject, body=message, from_email=None, to=[email])
+        for email in recipients
+    ]
+    _send_email_batch(email_messages)
+    return len(email_messages)
 
 
-def publish_conference_agenda():
+def publish_conference_agenda(conference=None):
     """
-    Cambia el estado de la agenda a PUBLICADA, registra la fecha de publicación
-    y envía notificaciones por correo a todos los autores y coautores programados.
+    Cambia el estado de la agenda a PUBLICADA para la edición, registra la fecha de publicación
+    y envía notificaciones por correo e In-App a todos los autores y coautores programados.
     """
-    config = get_or_create_schedule_config()
+    conf = conference or get_default_conference()
+    config = get_or_create_schedule_config(conference=conf)
     slots = list(
         AgendaSlot.objects
         .select_related('session__room', 'article__author')
         .prefetch_related('article__coauthors')
-        .all()
+        .filter(session__conference=conf)
     )
     if not slots:
         return False, "No puedes publicar una agenda vacía. Programa al menos una ponencia antes de publicar.", {}
@@ -1367,17 +1606,24 @@ def _build_status_distribution(status_counts):
     return items
 
 
-def build_dashboard_summary(user, requested_role=None):
+def build_dashboard_summary(user, requested_role=None, conference=None):
     """
     Construye el resumen analítico del Dashboard filtrado en el servidor
-    según el rol activo del usuario autenticado.
+    según el rol activo del usuario autenticado y la edición de conferencia.
     """
+    conf = conference or get_default_conference()
+    conf_meta = {
+        'id': conf.id,
+        'name': conf.name,
+        'year': conf.year,
+        'is_active': conf.is_active,
+    }
     effective_role = resolve_active_dashboard_role(user, requested_role=requested_role)
 
     if effective_role in ('ADMINISTRADOR', 'COMITE_CIENTIFICO'):
-        # 1. Conteo de artículos activos por estado
+        # 1. Conteo de artículos activos por estado en esta edición
         status_rows = (
-            Article.objects.filter(is_active=True)
+            Article.objects.filter(conference=conf, is_active=True)
             .values('status')
             .annotate(count=Count('id'))
         )
@@ -1401,7 +1647,7 @@ def build_dashboard_summary(user, requested_role=None):
 
         # 2. Conteo de artículos activos por línea temática
         theme_rows = (
-            Article.objects.filter(is_active=True)
+            Article.objects.filter(conference=conf, is_active=True)
             .values('thematic_line')
             .annotate(count=Count('id'))
         )
@@ -1423,8 +1669,11 @@ def build_dashboard_summary(user, requested_role=None):
                     'count': extra_count,
                 })
 
-        # 3. Avance global de revisiones y carga por miembro activo del comité (máx 3)
-        review_agg = ArticleReview.objects.filter(article__is_active=True).aggregate(
+        # 3. Avance global de revisiones y carga por miembro activo del comité (máx 3) en esta edición
+        review_agg = ArticleReview.objects.filter(
+            article__conference=conf,
+            article__is_active=True,
+        ).aggregate(
             assigned=Count('id'),
             completed=Count('id', filter=Q(is_approved__isnull=False)),
         )
@@ -1445,12 +1694,16 @@ def build_dashboard_summary(user, requested_role=None):
             .annotate(
                 assigned_count=Count(
                     'article_reviews',
-                    filter=Q(article_reviews__article__is_active=True),
+                    filter=Q(
+                        article_reviews__article__conference=conf,
+                        article_reviews__article__is_active=True,
+                    ),
                     distinct=True,
                 ),
                 completed_count=Count(
                     'article_reviews',
                     filter=Q(
+                        article_reviews__article__conference=conf,
                         article_reviews__article__is_active=True,
                         article_reviews__is_approved__isnull=False,
                     ),
@@ -1494,16 +1747,16 @@ def build_dashboard_summary(user, requested_role=None):
         schedule_config = None
         deadline = None
         try:
-            deadline = ConferenceDeadline.objects.first()
+            deadline = ConferenceDeadline.objects.filter(conference=conf).first()
         except DatabaseError:
             deadline = None
         try:
-            schedule_config = ConferenceScheduleConfig.objects.first()
+            schedule_config = ConferenceScheduleConfig.objects.filter(conference=conf).first()
             if schedule_config:
                 agenda_status = schedule_config.agenda_status
-            active_rooms = list(Room.objects.filter(is_active=True).order_by('name'))
+            active_rooms = list(Room.objects.filter(conference=conf, is_active=True).order_by('name'))
             slot_rows = list(
-                AgendaSlot.objects.filter(article__is_active=True)
+                AgendaSlot.objects.filter(session__conference=conf, article__is_active=True)
                 .values('session__room__name', 'session__date')
                 .annotate(count=Count('id'))
                 .order_by('session__date', 'session__room__name')
@@ -1560,6 +1813,7 @@ def build_dashboard_summary(user, requested_role=None):
         ]
 
         return {
+            'conference': conf_meta,
             'role_view': 'ADMIN_COMMITTEE',
             'active_role': effective_role,
             'kpis': {
@@ -1631,7 +1885,7 @@ def build_dashboard_summary(user, requested_role=None):
         author_q |= Q(coauthors__email__iexact=user_email)
 
     own_article_ids = list(
-        Article.objects.filter(is_active=True)
+        Article.objects.filter(conference=conf, is_active=True)
         .filter(author_q)
         .distinct()
         .values_list('id', flat=True)
@@ -1664,15 +1918,16 @@ def build_dashboard_summary(user, requested_role=None):
     articles_by_status = _build_status_distribution(status_counts)
 
     try:
-        deadline = ConferenceDeadline.objects.first()
+        deadline = ConferenceDeadline.objects.filter(conference=conf).first()
     except DatabaseError:
         deadline = None
     try:
-        schedule_config = ConferenceScheduleConfig.objects.first()
+        schedule_config = ConferenceScheduleConfig.objects.filter(conference=conf).first()
     except DatabaseError:
         schedule_config = None
 
     return {
+        'conference': conf_meta,
         'role_view': 'AUTOR',
         'active_role': 'AUTOR',
         'kpis': {

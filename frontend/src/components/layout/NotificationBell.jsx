@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Bell,
+    Calendar,
     CheckCircle2,
     ClipboardCheck,
     Clock,
@@ -91,6 +92,16 @@ function getNotificationVisual(type) {
                 Icon: FileText,
                 wrapperCls: 'bg-blue-50 text-blue-600 border-blue-200/80',
             };
+        case 'AGENDA_PUBLISHED':
+            return {
+                Icon: Calendar,
+                wrapperCls: 'bg-emerald-50 text-emerald-600 border-emerald-200/80',
+            };
+        case 'AGENDA_UPDATED':
+            return {
+                Icon: Calendar,
+                wrapperCls: 'bg-amber-50 text-amber-600 border-amber-200/80',
+            };
         case 'REVIEWS_COMPLETED':
         case 'REVIEW_ASSIGNED':
         default:
@@ -111,6 +122,9 @@ function getShortRoleLabel(roleName) {
 function getNotificationTargetRoute(type) {
     if (type === 'ARTICLE_SUBMITTED') {
         return '/articles';
+    }
+    if (type === 'AGENDA_PUBLISHED' || type === 'AGENDA_UPDATED') {
+        return '/agenda';
     }
     return '/versions';
 }

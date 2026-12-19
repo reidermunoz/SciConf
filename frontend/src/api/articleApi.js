@@ -101,6 +101,27 @@ export const sendReviewReminders = async (evaluatorIds = null) => {
     return await api.post('/reviews/send-reminders/', payload);
 };
 
+// --- Conferencias / Ediciones (soporte multi-edición) ---
+export const getConferences = async () => {
+    return await api.get('/conferences/');
+};
+
+export const createConference = async (data) => {
+    return await api.post('/conferences/', data);
+};
+
+export const updateConference = async (id, data) => {
+    return await api.patch(`/conferences/${id}/`, data);
+};
+
+export const activateConference = async (id) => {
+    return await api.post(`/conferences/${id}/activate/`);
+};
+
+export const deleteConference = async (id) => {
+    return await api.delete(`/conferences/${id}/`);
+};
+
 // --- Fechas límite de la conferencia ---
 export const getDeadlines = async () => {
     return await api.get('/deadlines/');

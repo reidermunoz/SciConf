@@ -66,6 +66,27 @@ export default function ScheduleConfigModal({
             toast.error('Debes indicar la fecha de inicio y fin de la conferencia.');
             return;
         }
+        const startObj = new Date(`${form.start_date}T00:00:00`);
+        const endObj = new Date(`${form.end_date}T00:00:00`);
+        if (startObj > endObj) {
+            toast.error('La fecha de finalización debe ser igual o posterior a la fecha de inicio.');
+            return;
+        }
+        const diffDays = Math.round((endObj - startObj) / (1000 * 60 * 60 * 24));
+        let includesWeekend = false;
+        for (let d = 0; d <= Math.min(diffDays, 7); d += 1) {
+            const check = new Date(startObj);
+            check.setDate(startObj.getDate() + d);
+            const day = check.getDay();
+            if (day === 0 || day === 6) {
+                includesWeekend = true;
+                break;
+            }
+        }
+        if (diffDays > 4 || includesWeekend) {
+            toast.error('La conferencia debe programarse en una semana hábil de lunes a viernes.');
+            return;
+        }
         setSavingConfig(true);
         try {
             await saveAgendaConfig({
@@ -78,6 +99,7 @@ export default function ScheduleConfigModal({
         } catch (err) {
             const data = err.response?.data || {};
             const firstMsg =
+                data.start_date?.[0] ||
                 data.end_date?.[0] ||
                 data.daily_end_time?.[0] ||
                 data.lunch_end_time?.[0] ||

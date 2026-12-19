@@ -20,6 +20,11 @@ class User(AbstractUser):
     phone = models.CharField(max_length=20, blank=True, null=True)
     institution = models.CharField(max_length=150, blank=True, null=True)
     avatar = models.TextField(blank=True, null=True)
+    expertise_lines = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name='Líneas temáticas de experticia',
+    )
 
 
 class PasswordResetCode(models.Model):

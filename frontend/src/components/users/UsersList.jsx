@@ -2,12 +2,16 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { getUsers, getRoles, deleteUser, updateUser } from "../../api/userApi";
+import { THEMATIC_LINES } from "../../api/articleApi";
 import useAuth, { ROLES, updateAuthUser } from "../../hooks/useAuth";
 import ConfirmActionModal from "../common/ConfirmActionModal";
 import { TableSkeleton } from "../ui/Skeletons";
 import UserAvatar from "../ui/UserAvatar";
 import Tooltip from "../ui/Tooltip";
 import LoadingButton from "../ui/LoadingButton";
+import Pagination from "../ui/Pagination";
+
+const USERS_PAGE_SIZE = 10;
 
 export default function UserList({ refreshTrigger, onLoadingChange }) {
     const { user: currentUser, isAdmin, isCommittee, canManageUsers, canChangeRoles } = useAuth();
@@ -18,6 +22,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     const [search, setSearch] = useState("");
     const [roleFilter, setRoleFilter] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
+    const [currentPage, setCurrentPage] = useState(1);
     const [openRoleMenuUserId, setOpenRoleMenuUserId] = useState(null);
     const [roleMenuCoords, setRoleMenuCoords] = useState(null);
     const roleDropdownRef = useRef(null);
@@ -69,6 +74,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
         phone: "",
         institution: "",
         roles: [],
+        expertise_lines: [],
         is_active: true,
     });
 
@@ -78,13 +84,19 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             targetUser?.roles_detail?.some((r) => r.name === ROLES.ADMIN) ||
             (adminRoleId && (targetUser?.roles || []).includes(adminRoleId))
         );
+    const hasExistingAdmin = users.some((u) => isTargetAdmin(u));
     const canModifyTarget = (targetUser) =>
         isAdmin || (canManageUsers && !isTargetAdmin(targetUser));
-    const assignableRoles = isAdmin
-        ? roles
-        : isCommittee
-        ? roles.filter((r) => r.name !== ROLES.ADMIN)
-        : [];
+    const getAssignableRolesForTarget = (targetUser) => {
+        if (!isAdmin && !isCommittee) return [];
+        // Solo puede existir un Administrador del Sistema:
+        // nunca permitir asignar el rol Admin a otro usuario cuando ya existe un Admin.
+        const targetAlreadyAdmin = isTargetAdmin(targetUser);
+        if (isAdmin && (targetAlreadyAdmin || !hasExistingAdmin)) {
+            return roles;
+        }
+        return roles.filter((r) => r.name !== ROLES.ADMIN);
+    };
 
     const [saving, setSaving] = useState(false);
     const [pendingUserAction, setPendingUserAction] = useState(null);
@@ -144,6 +156,23 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             (statusFilter === "inactive" && !u.is_active);
         return matchesText && matchesRole && matchesStatus;
     });
+
+    const totalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedUsers = filteredUsers.slice(
+        (safePage - 1) * USERS_PAGE_SIZE,
+        safePage * USERS_PAGE_SIZE
+    );
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [search, roleFilter, statusFilter]);
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
 
     // Solicitar confirmación para eliminar o desactivar usuario (solo Admin o Comité)
     const handleDelete = (targetUser) => {
@@ -261,6 +290,16 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             toast.error("No tienes permiso para modificar los roles de un Administrador.");
             return;
         }
+        if (roleId === adminRoleId) {
+            if (isTargetAdmin(targetUser)) {
+                toast.error("El único Administrador del Sistema no puede quitarse su propio rol de administrador.");
+                return;
+            }
+            if (hasExistingAdmin) {
+                toast.error("Solo puede existir un Administrador del Sistema.");
+                return;
+            }
+        }
         const currentRoleIds = targetUser.roles || [];
         const nextRoleIds = currentRoleIds.includes(roleId)
             ? currentRoleIds.filter((id) => id !== roleId)
@@ -297,11 +336,22 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             phone: targetUser.phone || "",
             institution: targetUser.institution || "",
             roles: targetUser.roles || [],
+            expertise_lines: Array.isArray(targetUser.expertise_lines) ? targetUser.expertise_lines : [],
             is_active: targetUser.is_active ?? true,
         });
     };
 
     const handleToggleEditRole = (roleId) => {
+        if (roleId === adminRoleId) {
+            if (editingUser && isTargetAdmin(editingUser)) {
+                toast.error("El único Administrador del Sistema no puede perder su rol de administrador.");
+                return;
+            }
+            if (hasExistingAdmin) {
+                toast.error("Solo puede existir un Administrador del Sistema.");
+                return;
+            }
+        }
         setEditForm((prev) => ({
             ...prev,
             roles: prev.roles.includes(roleId)
@@ -322,6 +372,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                 email: editForm.email,
                 phone: editForm.phone,
                 institution: editForm.institution,
+                expertise_lines: editForm.expertise_lines || [],
             };
 
             // Permitir modificar is_active solo si tiene permiso y no es su propia cuenta
@@ -422,7 +473,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     showActions={canManageUsers}
                                 />
                             ) : (
-                                filteredUsers.map((u) => (
+                                paginatedUsers.map((u) => (
                                 <tr key={u.id} className="transition-colors hover:bg-slate-50/80">
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-3">
@@ -520,18 +571,24 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                                     Asignar roles
                                                                 </p>
                                                                 <div className="flex flex-col gap-1">
-                                                                    {assignableRoles.map((r) => {
+                                                                    {getAssignableRolesForTarget(u).map((r) => {
                                                                         const checked = (u.roles || []).includes(r.id);
+                                                                        const isLockedAdminRole = r.id === adminRoleId && isTargetAdmin(u);
                                                                         return (
                                                                             <label
                                                                                 key={r.id}
-                                                                                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-700 hover:bg-gray-50"
+                                                                                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-700 ${
+                                                                                    isLockedAdminRole
+                                                                                        ? "cursor-not-allowed opacity-60"
+                                                                                        : "cursor-pointer hover:bg-gray-50"
+                                                                                }`}
                                                                             >
                                                                                 <input
                                                                                     type="checkbox"
                                                                                     checked={checked}
+                                                                                    disabled={isLockedAdminRole}
                                                                                     onChange={() => handleToggleTableRole(u, r.id)}
-                                                                                    className="size-3.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+                                                                                    className="size-3.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
                                                                                 />
                                                                                 <span>{r.name}</span>
                                                                             </label>
@@ -687,9 +744,14 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                 </div>
             )}
             {!loading && !error && (
-                <p className="border-t border-gray-200 px-4 py-3 text-sm text-gray-500">
-                    Mostrando {filteredUsers.length} de {users.length} usuarios
-                </p>
+                <Pagination
+                    currentPage={safePage}
+                    totalItems={filteredUsers.length}
+                    totalUnfiltered={users.length}
+                    pageSize={USERS_PAGE_SIZE}
+                    onPageChange={setCurrentPage}
+                    itemLabel="usuarios"
+                />
             )}
             {/* Modal de Edición de Usuario (Admin y Comité) */}
             {editingUser && (
@@ -800,19 +862,22 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                 <div>
                                     <label className="mb-1.5 block text-xs font-medium text-gray-700">Roles en el sistema</label>
                                     <div className="flex flex-col gap-2 rounded-lg border border-gray-300 p-3">
-                                        {assignableRoles.map((r) => {
+                                        {getAssignableRolesForTarget(editingUser).map((r) => {
                                             const checked = editForm.roles.includes(r.id);
+                                            const isLockedAdminRole = r.id === adminRoleId && isTargetAdmin(editingUser);
                                             return (
                                                 <label
                                                     key={r.id}
                                                     className={`flex items-center gap-2 text-sm text-gray-700 ${
-                                                        saving ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                                                        saving || isLockedAdminRole
+                                                            ? "cursor-not-allowed opacity-60"
+                                                            : "cursor-pointer"
                                                     }`}
                                                 >
                                                     <input
                                                         type="checkbox"
                                                         checked={checked}
-                                                        disabled={saving}
+                                                        disabled={saving || isLockedAdminRole}
                                                         onChange={() => handleToggleEditRole(r.id)}
                                                         className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed"
                                                     />
@@ -823,6 +888,48 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     </div>
                                 </div>
                             )}
+                            {/* Líneas temáticas de experticia si el usuario tiene rol Comité Científico */}
+                            {(() => {
+                                const committeeRoleId = roles.find(
+                                    (r) => r.name === ROLES.COMMITTEE || r.name === "Miembro del Comité Científico"
+                                )?.id;
+                                const hasCommitteeInEdit = committeeRoleId && editForm.roles.includes(committeeRoleId);
+                                if (!hasCommitteeInEdit) return null;
+                                return (
+                                    <div>
+                                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                                            Líneas temáticas de experticia (Comité)
+                                        </label>
+                                        <div className="flex flex-wrap gap-1.5 rounded-lg border border-gray-300 p-2.5">
+                                            {THEMATIC_LINES.map((line) => {
+                                                const active = (editForm.expertise_lines || []).includes(line);
+                                                return (
+                                                    <button
+                                                        key={line}
+                                                        type="button"
+                                                        disabled={saving}
+                                                        onClick={() =>
+                                                            setEditForm((prev) => ({
+                                                                ...prev,
+                                                                expertise_lines: active
+                                                                    ? (prev.expertise_lines || []).filter((l) => l !== line)
+                                                                    : [...(prev.expertise_lines || []), line],
+                                                            }))
+                                                        }
+                                                        className={`rounded-md border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                                                            active
+                                                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                                                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                                                        }`}
+                                                    >
+                                                        {active ? "✓ " : ""}{line}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
                             {/* Estado activo / inactivo en el modal si no es la propia cuenta */}
                             {canManageUsers && editingUser.id !== currentUser?.id && (
                                 <div className="flex items-center gap-2.5 rounded-lg border border-gray-200 bg-gray-50 p-3">

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sciconf-backend
+    runtime: python
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn crud.wsgi:application --bind 0.0.0.0:$PORT"
+    envVars:
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PYTHON_VERSION
+        value: "3.13.0"
+      - key: DB_SSLMODE
+        value: "require"
+      - key: SERVE_MEDIA
+        value: "True"

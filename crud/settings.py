@@ -10,9 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import importlib.util
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -35,7 +37,10 @@ SECRET_KEY = os.environ['SECRET_KEY']
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 BYPASS_CAPTCHA = os.getenv('BYPASS_CAPTCHA', 'False') == 'True'
 
-ALLOWED_HOSTS = [h for h in os.getenv('ALLOWED_HOSTS', '').split(',') if h]
+ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
+RENDER_EXTERNAL_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME', '').strip()
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 AUTH_USER_MODEL = 'users.User'
 
@@ -56,6 +61,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    *(
+        ['whitenoise.middleware.WhiteNoiseMiddleware']
+        if importlib.util.find_spec('whitenoise') is not None
+        else []
+    ),
     'django.contrib.sessions.middleware.SessionMiddleware',
     "corsheaders.middleware.CorsMiddleware",
     'django.middleware.common.CommonMiddleware',
@@ -88,20 +98,43 @@ WSGI_APPLICATION = 'crud.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+_DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
+if _DATABASE_URL:
+    _parsed_db = urlparse(_DATABASE_URL)
+    _db_name = _parsed_db.path.lstrip('/')
+    _db_user = _parsed_db.username or ''
+    _db_password = _parsed_db.password or ''
+    _db_host = _parsed_db.hostname or ''
+    _db_port = str(_parsed_db.port or 5432)
+else:
+    _db_name = os.environ.get('DB_NAME', '')
+    _db_user = os.environ.get('DB_USER', '')
+    _db_password = os.environ.get('DB_PASSWORD', '')
+    _db_host = os.environ.get('DB_HOST', '')
+    _db_port = os.getenv('DB_PORT', '6543')
+
+_db_options = {}
+_db_sslmode = os.getenv('DB_SSLMODE', '').strip()
+if _db_sslmode:
+    _db_options['sslmode'] = _db_sslmode
+elif _db_host and _db_host not in ('localhost', '127.0.0.1'):
+    _db_options['sslmode'] = 'require'
+
 DATABASES = {
     'default': {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get('DB_NAME', ''),
-        "USER": os.environ.get('DB_USER', ''),
-        "PASSWORD": os.environ.get('DB_PASSWORD', ''),
-        "HOST": os.environ.get('DB_HOST', ''),
-        "PORT": os.getenv('DB_PORT', '6543'),
+        "NAME": _db_name,
+        "USER": _db_user,
+        "PASSWORD": _db_password,
+        "HOST": _db_host,
+        "PORT": _db_port,
         # En el pooler de Supabase (puerto 5432 = session mode, máx 15 clientes;
         # puerto 6543 = transaction mode), CONN_MAX_AGE debe ser 0 para liberar la
         # conexión del pooler al terminar cada request y no saturar el límite de 15.
         "CONN_MAX_AGE": int(os.getenv('DB_CONN_MAX_AGE', '0')),
         "CONN_HEALTH_CHECKS": True,
         "DISABLE_SERVER_SIDE_CURSORS": True,
+        **({"OPTIONS": _db_options} if _db_options else {}),
     }
 }
 
@@ -146,7 +179,17 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+if importlib.util.find_spec('whitenoise') is not None and not DEBUG:
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
 
 
 # Email
@@ -164,14 +207,37 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER)
 from corsheaders.defaults import default_headers
 
 CORS_ALLOW_ALL_ORIGINS = DEBUG
-CORS_ALLOWED_ORIGINS = [
+_env_cors = [
+    o.strip().rstrip('/')
+    for o in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',')
+    if o.strip()
+]
+CORS_ALLOWED_ORIGINS = _env_cors or [
     "http://localhost:5173",
     "http://localhost:5174",
 ]
 CORS_ALLOW_HEADERS = (
     *default_headers,
     "x-active-role",
+    "x-conference-id",
 )
+
+CSRF_TRUSTED_ORIGINS = [
+    o.strip().rstrip('/')
+    for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if o.strip()
+]
+if RENDER_EXTERNAL_HOSTNAME:
+    _render_origin = f"https://{RENDER_EXTERNAL_HOSTNAME}"
+    if _render_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_render_origin)
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+SERVE_MEDIA = os.getenv('SERVE_MEDIA', 'True') == 'True'
 
 
 REST_FRAMEWORK = {

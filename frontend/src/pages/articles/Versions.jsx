@@ -266,38 +266,38 @@ export default function Versions() {
                 
                 <div className="flex flex-wrap items-center gap-3">
                     {isAdmin && (
-                        <>
-                            <Tooltip
-                                text={
-                                    hasNoPendingReviews
-                                        ? 'No hay evaluaciones pendientes por notificar'
-                                        : 'Enviar recordatorio por correo a los jurados con evaluaciones pendientes'
-                                }
-                                position="bottom"
-                                align="center"
-                                className={`relative inline-flex items-center ${
-                                    hasNoPendingReviews ? 'cursor-not-allowed' : ''
-                                }`}
-                            >
-                                <button
-                                    type="button"
-                                    onClick={handleOpenReminders}
-                                    disabled={showLoading || reminderLoading || totalPendientes === 0}
-                                    className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-medium leading-none whitespace-nowrap text-amber-800 shadow-xs transition-colors cursor-pointer hover:bg-amber-100 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    <span>Notificar pendientes</span>
-                                </button>
-                            </Tooltip>
+                        <Tooltip
+                            text={
+                                hasNoPendingReviews
+                                    ? 'No hay evaluaciones pendientes por notificar'
+                                    : 'Enviar recordatorio por correo a los jurados con evaluaciones pendientes'
+                            }
+                            position="bottom"
+                            align="center"
+                            className={`relative inline-flex items-center ${
+                                hasNoPendingReviews ? 'cursor-not-allowed' : ''
+                            }`}
+                        >
                             <button
                                 type="button"
-                                onClick={() => setIsDeadlinesOpen(true)}
-                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-medium leading-none whitespace-nowrap text-brand-700 transition-colors cursor-pointer hover:bg-brand-100"
+                                onClick={handleOpenReminders}
+                                disabled={showLoading || reminderLoading || totalPendientes === 0}
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-medium leading-none whitespace-nowrap text-amber-800 shadow-xs transition-colors cursor-pointer hover:bg-amber-100 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                <span>Plazos y Copyright</span>
+                                <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Notificar pendientes</span>
                             </button>
-                        </>
+                        </Tooltip>
+                    )}
+                    {(isAdmin || isCommittee) && (
+                        <button
+                            type="button"
+                            onClick={() => setIsDeadlinesOpen(true)}
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-medium leading-none whitespace-nowrap text-brand-700 transition-colors cursor-pointer hover:bg-brand-100"
+                        >
+                            <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Plazos y Copyright</span>
+                        </button>
                     )}
                     <Tooltip
                         text="Actualizar datos desde la base de datos"

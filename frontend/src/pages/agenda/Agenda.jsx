@@ -1196,6 +1196,16 @@ export default function Agenda() {
                                                                 <p className="mt-1.5 font-bold text-gray-900">
                                                                     {slot.article_title}
                                                                 </p>
+                                                                {slot.article_abstract && (
+                                                                    <details className="mt-1 group">
+                                                                        <summary className="cursor-pointer select-none text-[11px] font-medium text-brand-700 hover:underline">
+                                                                            Ver resumen del artículo
+                                                                        </summary>
+                                                                        <p className="mt-1 rounded-md border border-gray-200/80 bg-white p-2 text-[11px] leading-relaxed text-gray-600">
+                                                                            {slot.article_abstract}
+                                                                        </p>
+                                                                    </details>
+                                                                )}
                                                                 <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-600">
                                                                     <UserAvatar
                                                                         src={

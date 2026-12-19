@@ -333,6 +333,11 @@ export default function AssignEvaluatorsModal({ isOpen, onClose, onAssigned, art
                                                             Cupo lleno
                                                         </span>
                                                     )}
+                                                    {!c.has_conflict && !c.is_full && c.has_thematic_expertise && (
+                                                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                                                            Experto en temática
+                                                        </span>
+                                                    )}
                                                     {!c.has_conflict && !c.is_full && isSuggested && (
                                                         <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
                                                             Sugerido
