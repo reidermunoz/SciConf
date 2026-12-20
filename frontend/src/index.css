@@ -5,4 +5,5 @@
   --color-brand-50: #ecf3ff;
   --color-brand-500: #465fff;
   --color-brand-600: #3641f5;
+  --animate-spin-reverse: spin 1s linear infinite reverse;
 }

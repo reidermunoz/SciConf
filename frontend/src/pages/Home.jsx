@@ -2,6 +2,16 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import Chart from "react-apexcharts";
 import toast from "react-hot-toast";
+import {
+    BarChart3,
+    Calendar,
+    CalendarDays,
+    ClipboardList,
+    Compass,
+    FileText,
+    RefreshCw,
+    Scale,
+} from "lucide-react";
 import useAuth from "../hooks/useAuth";
 import { getDashboardSummary } from "../api/dashboardApi";
 import {
@@ -12,7 +22,6 @@ import {
     CalendarIcon,
 } from "../components/layout/icons";
 import { DashboardSkeleton } from "../components/ui/Skeletons";
-import UserAvatar from "../components/ui/UserAvatar";
 import Tooltip from "../components/ui/Tooltip";
 
 const STATUS_COLORS = {
@@ -57,12 +66,10 @@ const THEME_PALETTE = [
     "#ec4899",
 ];
 
-function EmptyChartState({ icon = "📊", title, description }) {
+function EmptyChartState({ icon: IconComponent = BarChart3, title, description }) {
     return (
         <div className="flex min-h-[260px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gray-50/60 p-6 text-center">
-            <span className="mb-2 text-3xl" aria-hidden="true">
-                {icon}
-            </span>
+            <IconComponent className="mb-2 h-8 w-8 shrink-0 text-gray-400" aria-hidden="true" />
             <p className="text-sm font-semibold text-gray-700">{title}</p>
             {description && (
                 <p className="mt-1 max-w-sm text-xs text-gray-500">{description}</p>
@@ -314,7 +321,7 @@ function DeadlinesCompactStrip({ deadlines }) {
 }
 
 export default function Home() {
-    const { user, activeRole, roleName, isAdmin, isCommittee } = useAuth();
+    const { user, activeRole, isAdmin, isCommittee } = useAuth();
     const displayName = user?.first_name
         ? `${user.first_name} ${user.last_name || ""}`.trim()
         : user?.username || "Usuario";
@@ -825,61 +832,33 @@ export default function Home() {
         <div className="flex flex-col gap-5 transition-opacity duration-200">
             {/* Encabezado siempre visible desde el primer instante */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-3.5">
-                    <Tooltip text="Ir a Mi Perfil" position="bottom" align="left">
-                        <Link
-                            to="/profile"
-                            className="shrink-0 rounded-full ring-2 ring-blue-100 transition hover:opacity-90"
-                        >
-                            <UserAvatar
-                                user={user}
-                                name={displayName}
-                                size="lg"
-                                variant="gradient"
-                            />
-                        </Link>
-                    </Tooltip>
-                    <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            <h2 className="text-2xl font-bold text-gray-800">
-                                Hola, {displayName}
-                            </h2>
-                            <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-3 py-0.5 text-xs font-semibold text-brand-700">
-                                {roleName ||
-                                    (isCommitteeOrAdminView
-                                        ? "Comité Científico / Administrador"
-                                        : "Autor")}
-                            </span>
-                        </div>
-                        <p className="mt-1 truncate text-sm text-gray-500">
-                            {isCommitteeOrAdminView
-                                ? "Gestión general de postulaciones, evaluaciones del comité, avales y programación de la conferencia."
-                                : "Seguimiento del estado de tus envíos, evaluaciones recibidas y fechas límite de la conferencia."}
-                        </p>
-                    </div>
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-bold text-slate-900">
+                        Hola, {displayName}
+                    </h1>
+                    <p className="mt-1 text-sm text-slate-500">
+                        {isCommitteeOrAdminView
+                            ? "Gestión general de postulaciones, evaluaciones del comité, avales y programación de la conferencia."
+                            : "Seguimiento del estado de tus envíos, evaluaciones recibidas y fechas límite de la conferencia."}
+                    </p>
                 </div>
 
-                <Tooltip text="Actualizar métricas desde la base de datos" position="bottom" align="right">
+                <Tooltip
+                    text="Actualizar métricas desde la base de datos"
+                    position="bottom"
+                    align="right"
+                    className="relative inline-flex items-center self-start sm:self-auto"
+                >
                     <button
                         type="button"
                         onClick={() => fetchSummary(true)}
                         disabled={isFetching}
-                        className="flex items-center gap-2 self-start rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 hover:text-brand-600 disabled:opacity-60"
+                        className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-xs font-medium leading-none whitespace-nowrap text-gray-700 shadow-xs transition-colors cursor-pointer hover:bg-gray-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className={`size-4 ${isFetching ? "animate-spin text-brand-600" : ""}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                            />
-                        </svg>
+                        <RefreshCw
+                            className={`w-4 h-4 shrink-0 ${isFetching ? "animate-spin text-brand-600" : ""}`}
+                            aria-hidden="true"
+                        />
                         <span>Actualizar</span>
                     </button>
                 </Tooltip>
@@ -972,7 +951,7 @@ export default function Home() {
                             {totalStatusArticles === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="📄"
+                                        icon={FileText}
                                         title="Sin artículos postulados"
                                         description="Aún no se han registrado artículos activos en la convocatoria actual."
                                     />
@@ -1002,7 +981,7 @@ export default function Home() {
                             {totalThematicArticles === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="🧭"
+                                        icon={Compass}
                                         title="Sin artículos por línea temática"
                                         description="Los porcentajes por área temática aparecerán cuando se reciban postulaciones."
                                     />
@@ -1037,7 +1016,7 @@ export default function Home() {
                             {workloadList.length === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="👩‍⚖️"
+                                        icon={Scale}
                                         title="No hay jurados activos registrados"
                                         description="Registra miembros del comité científico para asignar y supervisar evaluaciones."
                                     />
@@ -1045,7 +1024,7 @@ export default function Home() {
                             ) : (kpis.assigned_reviews ?? 0) === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="📋"
+                                        icon={ClipboardList}
                                         title="Sin evaluaciones asignadas aún"
                                         description={`Hay ${workloadList.length} jurado(s) activo(s) con cupo completo disponible (0 / 3 artículos asignados).`}
                                     />
@@ -1129,7 +1108,7 @@ export default function Home() {
                             {(agendaData.total_scheduled ?? 0) === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="🗓️"
+                                        icon={CalendarDays}
                                         title="Sin ponencias programadas en la agenda"
                                         description={
                                             agendaData.agenda_status === "BORRADOR"
@@ -1211,7 +1190,7 @@ export default function Home() {
                             {totalStatusArticles === 0 ? (
                                 <div className="flex flex-1 items-center justify-center">
                                     <EmptyChartState
-                                        icon="📝"
+                                        icon={FileText}
                                         title="Aún no tienes artículos registrados"
                                         description="Cuando postules un artículo o seas registrado como coautor, verás aquí su evolución por estado."
                                     />
@@ -1259,8 +1238,9 @@ export default function Home() {
                                             <p className="mt-1 text-xs text-gray-500">
                                                 {item.description}
                                             </p>
-                                            <p className="mt-2 text-xs font-bold text-gray-700">
-                                                📅 {formatDateTime(item.dateValue)}
+                                            <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-gray-700">
+                                                <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>{formatDateTime(item.dateValue)}</span>
                                             </p>
                                         </li>
                                     ))}

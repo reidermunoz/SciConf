@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Bell, CalendarClock, Loader2 } from 'lucide-react';
+import { Bell, CalendarClock } from 'lucide-react';
 import UserAvatar from '../ui/UserAvatar';
+import LoadingButton from '../ui/LoadingButton';
 
 const formatDeadlineDate = (isoStr) => {
     if (!isoStr) return 'Sin fecha límite configurada';
@@ -208,23 +209,22 @@ export default function ReminderEvaluatorsModal({
                                 type="button"
                                 onClick={onClose}
                                 disabled={sending}
-                                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 Cancelar
                             </button>
-                            <button
+                            <LoadingButton
                                 type="button"
                                 onClick={() => onConfirm(selectedIds)}
-                                disabled={sending || selectedCount === 0}
-                                className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                                loading={sending}
+                                loadingText="Enviando..."
+                                disabled={selectedCount === 0}
+                                variant="warning"
+                                size="md"
+                                className="font-semibold"
                             >
-                                {sending && (
-                                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                                )}
-                                <span>
-                                    {sending ? 'Enviando...' : 'Enviar recordatorios'}
-                                </span>
-                            </button>
+                                Enviar recordatorios
+                            </LoadingButton>
                         </>
                     ) : (
                         <button

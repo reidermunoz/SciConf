@@ -91,20 +91,75 @@ class UserUpdateTests(APITestCase):
         self.author.refresh_from_db()
         self.assertEqual(list(self.author.roles.all()), [self.role_author])
 
-    def test_admin_can_assign_multiple_roles(self):
+    def test_admin_can_assign_multiple_roles_but_not_second_admin(self):
         self.client.force_authenticate(user=self.admin)
         url = f'/api/v1/users/{self.author.id}/'
-        payload = {
-            'roles': [self.role_author.id, self.role_committee.id, self.role_admin.id]
-        }
-        response = self.client.patch(url, payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+        # Puede asignar Autor + Comité al mismo usuario
+        ok_res = self.client.patch(
+            url,
+            {'roles': [self.role_author.id, self.role_committee.id]},
+            format='json',
+        )
+        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
         self.author.refresh_from_db()
         self.assertCountEqual(
             list(self.author.roles.all()),
-            [self.role_author, self.role_committee, self.role_admin]
+            [self.role_author, self.role_committee],
         )
+
+        # No puede asignar el rol Administrador a un segundo usuario (solo un Admin en el sistema)
+        bad_res = self.client.patch(
+            url,
+            {'roles': [self.role_author.id, self.role_committee.id, self.role_admin.id]},
+            format='json',
+        )
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.author.refresh_from_db()
+        self.assertNotIn(self.role_admin, list(self.author.roles.all()))
+
+    def test_role_viewset_requires_auth_and_admin_for_writes(self):
+        # Anónimo no puede consultar ni modificar roles
+        anon_list = self.client.get('/api/v1/roles/')
+        self.assertEqual(anon_list.status_code, status.HTTP_401_UNAUTHORIZED)
+        anon_create = self.client.post('/api/v1/roles/', {'name': 'HackRole'}, format='json')
+        self.assertEqual(anon_create.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Autor puede listar roles pero no crear/borrar
+        self.client.force_authenticate(user=self.author)
+        self.assertEqual(self.client.get('/api/v1/roles/').status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.post('/api/v1/roles/', {'name': 'HackRole'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_active_role_header_enforced_in_users_module(self):
+        # Usuario multi-rol (Admin + Autor) operando como Autor no debe listar otros usuarios ni borrar
+        self.admin.roles.add(self.role_author)
+        self.client.force_authenticate(user=self.admin)
+
+        res_list = self.client.get('/api/v1/users/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(res_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_list.data), 1)
+        self.assertEqual(res_list.data[0]['id'], self.admin.id)
+
+        res_delete = self.client.delete(f'/api/v1/users/{self.author.id}/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(res_delete.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_account_creation_sends_welcome_email(self):
+        from django.core import mail
+
+        mail.outbox.clear()
+        res = self.client.post('/api/v1/users/', {
+            'username': 'nuevo_autor_mail',
+            'email': 'nuevo_autor_mail@test.com',
+            'password': 'Password123!',
+            'first_name': 'Carlos',
+            'last_name': 'Ruiz',
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('nuevo_autor_mail@test.com', mail.outbox[0].to)
 
     def test_committee_can_assign_author_and_committee_on_create(self):
         self.client.force_authenticate(user=self.committee)

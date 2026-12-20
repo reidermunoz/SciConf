@@ -1,6 +1,18 @@
 from rest_framework import serializers
 from .models import User, Role
-from .permissions import has_role, ADMIN, COMMITTEE_ROLES
+from .permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    ADMIN,
+    resolve_request_active_role,
+)
+
+
+def _has_other_admin(exclude_user_id=None):
+    qs = User.objects.filter(roles__name=ADMIN)
+    if exclude_user_id is not None:
+        qs = qs.exclude(id=exclude_user_id)
+    return qs.exists()
 
 
 def resolve_user_avatar_url(avatar_value, request=None):
@@ -45,7 +57,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id', 'username', 'email', 'password', 'current_password', 'first_name', 'last_name',
-            'phone', 'institution', 'avatar', 'roles', 'roles_detail', 'is_active',
+            'phone', 'institution', 'avatar', 'expertise_lines', 'roles', 'roles_detail', 'is_active',
             'pending_reviews_count', 'completed_reviews_count',
         ]
 
@@ -70,6 +82,23 @@ class UserSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('La contraseña debe tener mínimo 8 caracteres.')
         return value
 
+    def validate_expertise_lines(self, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError('Las líneas temáticas de experticia deben enviarse como una lista.')
+        from articles.models import ThematicLine
+        valid_values = {choice[0] for choice in ThematicLine.choices}
+        cleaned = []
+        for item in value:
+            if not isinstance(item, str) or item not in valid_values:
+                raise serializers.ValidationError(
+                    f'Línea temática no válida: "{item}".'
+                )
+            if item not in cleaned:
+                cleaned.append(item)
+        return cleaned
+
     def validate(self, attrs):
         if not self.instance and not attrs.get('password'):
             raise serializers.ValidationError({'password': 'La contraseña es requerida al crear un usuario.'})
@@ -86,11 +115,15 @@ class UserSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         roles = validated_data.pop('roles', [])
         request = self.context.get('request')
-        user_req = request.user if request else None
-        is_admin = bool(user_req and has_role(user_req, ADMIN))
-        is_committee = bool(user_req and has_role(user_req, *COMMITTEE_ROLES))
+        active_role = resolve_request_active_role(request) if request else None
+        is_admin = active_role == ACTIVE_ROLE_ADMIN
+        is_committee = active_role == ACTIVE_ROLE_COMMITTEE
 
         if is_admin:
+            if any(role.name == ADMIN for role in roles) and _has_other_admin():
+                raise serializers.ValidationError({
+                    'roles': 'Solo puede existir un Administrador del Sistema.'
+                })
             chosen_roles = roles
         elif is_committee:
             if any(role.name == ADMIN for role in roles):
@@ -99,6 +132,8 @@ class UserSerializer(serializers.ModelSerializer):
                 })
             chosen_roles = roles
         else:
+            # Registro público anónimo: siempre activo y con rol Autor
+            validated_data['is_active'] = True
             chosen_roles = []
 
         # Si no es Admin/Comité, o no se enviaron roles, se asigna 'Autor' por defecto
@@ -117,6 +152,19 @@ class UserSerializer(serializers.ModelSerializer):
         password = validated_data.pop('password', None)
         validated_data.pop('current_password', None)
         roles = validated_data.pop('roles', None)
+
+        if roles is not None:
+            wants_admin = any(role.name == ADMIN for role in roles)
+            currently_admin = instance.roles.filter(name=ADMIN).exists()
+            if wants_admin and _has_other_admin(exclude_user_id=instance.id):
+                raise serializers.ValidationError({
+                    'roles': 'Solo puede existir un Administrador del Sistema.'
+                })
+            if currently_admin and not wants_admin and not _has_other_admin(exclude_user_id=instance.id):
+                raise serializers.ValidationError({
+                    'roles': 'Debe permanecer al menos un Administrador del Sistema.'
+                })
+
         user = super().update(instance, validated_data)
         if roles is not None:
             user.roles.set(roles)

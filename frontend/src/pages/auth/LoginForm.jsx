@@ -6,6 +6,7 @@ import PasswordInput from "../../components/common/PasswordInput";
 import AuthLayout from "../../components/layout/AuthLayout";
 import Tooltip from "../../components/ui/Tooltip";
 import UserAvatar from "../../components/ui/UserAvatar";
+import LoadingButton from "../../components/ui/LoadingButton";
 
 const ROLE_DESCRIPTIONS = {
     "Administrador del Sistema": "Gestión completa de usuarios, roles, artículos y configuración.",
@@ -219,7 +220,7 @@ export default function LoginForm() {
                                     >
                                         <svg
                                             xmlns="http://www.w3.org/2000/svg"
-                                            className={`size-5 ${captchaLoading ? "animate-spin" : ""}`}
+                                            className={`size-5 ${captchaLoading ? "animate-spin-reverse" : ""}`}
                                             fill="none"
                                             viewBox="0 0 24 24"
                                             stroke="currentColor"
@@ -250,13 +251,16 @@ export default function LoginForm() {
                             />
                         </div>
                         {/* Botón de envío */}
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={loading}
-                            className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+                            loading={loading}
+                            loadingText="Ingresando..."
+                            variant="primary"
+                            size="lg"
+                            className="mt-2 w-full"
                         >
-                            {loading ? "Ingresando..." : "Iniciar Sesión"}
-                        </button>
+                            Iniciar Sesión
+                        </LoadingButton>
                     </form>
                     {/* Enlace a Registro */}
                     <p className="mt-6 text-center text-sm text-gray-600">

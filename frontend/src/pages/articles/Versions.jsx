@@ -1,6 +1,23 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { Bell } from 'lucide-react';
+import {
+    AlertTriangle,
+    Bell,
+    Calendar,
+    Check,
+    Download,
+    Eye,
+    FilePenLine,
+    FileText,
+    Hourglass,
+    Lock,
+    RefreshCw,
+    Scale,
+    Settings,
+    Upload,
+    Users,
+    X,
+} from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import { getArticles, getMyReviews, getDeadlines, getPendingReminders, sendReviewReminders } from '../../api/articleApi';
 import UploadVersionModal from '../../components/articles/UploadVersionModal';
@@ -49,7 +66,7 @@ export default function Versions() {
     const currentUserEmail = currentUser?.email;
 
     // Pestaña activa ('my-articles' o 'my-reviews')
-    const [activeTab, setActiveTab] = useState(isCommittee && !isAuthor ? 'my-reviews' : 'my-articles');
+    const [activeTab, setActiveTab] = useState('my-articles');
 
     // Datos
     const [myArticles, setMyArticles] = useState([]);
@@ -100,22 +117,24 @@ export default function Versions() {
                     }),
             ];
 
-            if (isAuthor || isAdmin) {
+            if (isAuthor || isAdmin || isCommittee) {
                 tasks.push(
                     getArticles({ active_role: activeRole }).then((artRes) => {
                         if (requestIdRef.current !== requestId) return;
-                        const filtered = isAdmin
-                            ? artRes.data
-                            : artRes.data.filter(
-                                  (a) =>
-                                      a.author === currentUserId ||
-                                      (a.coauthors || []).some(
-                                          (c) =>
-                                              c.email &&
-                                              currentUserEmail &&
-                                              c.email.toLowerCase() === currentUserEmail.toLowerCase()
-                                      )
-                              );
+                        const activeList = (artRes.data || []).filter((a) => a.is_active !== false);
+                        const filtered =
+                            isAdmin || isCommittee
+                                ? activeList
+                                : activeList.filter(
+                                      (a) =>
+                                          a.author === currentUserId ||
+                                          (a.coauthors || []).some(
+                                              (c) =>
+                                                  c.email &&
+                                                  currentUserEmail &&
+                                                  c.email.toLowerCase() === currentUserEmail.toLowerCase()
+                                          )
+                                  );
                         setMyArticles(filtered);
                     })
                 );
@@ -174,7 +193,7 @@ export default function Versions() {
         setAdminSearch('');
         setAdminStatusFilter('');
         setPendingSummary(null);
-        setActiveTab(isCommittee && !isAuthor && !isAdmin ? 'my-reviews' : 'my-articles');
+        setActiveTab('my-articles');
         fetchData();
     }, [activeRole, isAdmin, isCommittee, isAuthor, fetchData]);
 
@@ -217,7 +236,8 @@ export default function Versions() {
         }
     };
 
-    const displayedArticles = isAdmin
+    const isManagerView = isAdmin || isCommittee;
+    const displayedArticles = isManagerView
         ? myArticles.filter((art) => {
               const matchesSearch =
                   !adminSearch.trim() ||
@@ -228,7 +248,7 @@ export default function Versions() {
         : myArticles;
 
     const showLoading = loading || loadedRole !== activeRole;
-    const effectiveTab = isCommittee ? 'my-reviews' : activeTab;
+    const effectiveTab = activeTab;
     const totalPendientes = pendingSummary?.total_pending_reviews ?? 0;
     const hasNoPendingReviews = !showLoading && totalPendientes === 0;
 
@@ -245,94 +265,87 @@ export default function Versions() {
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3">
+                    {isAdmin && (
+                        <Tooltip
+                            text={
+                                hasNoPendingReviews
+                                    ? 'No hay evaluaciones pendientes por notificar'
+                                    : 'Enviar recordatorio por correo a los jurados con evaluaciones pendientes'
+                            }
+                            position="bottom"
+                            align="center"
+                            className={`relative inline-flex items-center ${
+                                hasNoPendingReviews ? 'cursor-not-allowed' : ''
+                            }`}
+                        >
+                            <button
+                                type="button"
+                                onClick={handleOpenReminders}
+                                disabled={showLoading || reminderLoading || totalPendientes === 0}
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-medium leading-none whitespace-nowrap text-amber-800 shadow-xs transition-colors cursor-pointer hover:bg-amber-100 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Notificar pendientes</span>
+                            </button>
+                        </Tooltip>
+                    )}
+                    {(isAdmin || isCommittee) && (
+                        <button
+                            type="button"
+                            onClick={() => setIsDeadlinesOpen(true)}
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-medium leading-none whitespace-nowrap text-brand-700 transition-colors cursor-pointer hover:bg-brand-100"
+                        >
+                            <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Plazos y Copyright</span>
+                        </button>
+                    )}
                     <Tooltip
                         text="Actualizar datos desde la base de datos"
                         position="bottom"
-                        align={isAdmin ? 'center' : 'right'}
+                        align="right"
                     >
                         <button
                             type="button"
                             onClick={() => fetchData(true)}
                             disabled={showLoading}
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-xs font-medium leading-none whitespace-nowrap text-gray-700 shadow-xs transition-colors cursor-pointer hover:bg-gray-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
+                            <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                aria-hidden="true"
+                            />
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
-                    {isAdmin && (
-                        <>
-                            <Tooltip
-                                text={
-                                    hasNoPendingReviews
-                                        ? 'No hay evaluaciones pendientes por notificar'
-                                        : 'Enviar recordatorio por correo a los jurados con evaluaciones pendientes'
-                                }
-                                position="bottom"
-                                align="center"
-                                className={`relative inline-flex items-center ${
-                                    hasNoPendingReviews ? 'cursor-not-allowed' : ''
-                                }`}
-                            >
-                                <button
-                                    type="button"
-                                    onClick={handleOpenReminders}
-                                    disabled={showLoading || reminderLoading || totalPendientes === 0}
-                                    className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800 shadow-xs hover:bg-amber-100 transition disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <Bell className="size-4" aria-hidden="true" />
-                                    <span>Notificar pendientes</span>
-                                </button>
-                            </Tooltip>
-                            <button
-                                type="button"
-                                onClick={() => setIsDeadlinesOpen(true)}
-                                className="rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100 transition"
-                            >
-                                ⚙️ Plazos y Copyright
-                            </button>
-                        </>
-                    )}
                 </div>
             </div>
             
             {/* Selector de pestañas */}
             <div className="flex border-b border-gray-200">
-                {(isAuthor || isAdmin) && (
+                {(isAuthor || isAdmin || isCommittee) && (
                     <button
                         onClick={() => setActiveTab('my-articles')}
-                        className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-5 py-3 text-sm font-medium transition ${
                             effectiveTab === 'my-articles'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        📄 Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})
+                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Artículos y Versiones ({showLoading ? '—' : displayedArticles.length})</span>
                     </button>
                 )}
                 {isCommittee && (
                     <button
                         onClick={() => setActiveTab('my-reviews')}
-                        className={`border-b-2 px-5 py-3 text-sm font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-5 py-3 text-sm font-medium transition ${
                             effectiveTab === 'my-reviews'
                                 ? 'border-brand-500 text-brand-600'
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         }`}
                     >
-                        ⚖️ Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})
+                        <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Mis Revisiones Asignadas ({showLoading ? '—' : `${myReviews.length} / 3`})</span>
                     </button>
                 )}
             </div>
@@ -340,11 +353,11 @@ export default function Versions() {
             {/* Contenido según pestaña y rol activo */}
             {showLoading ? (
                 <TableSkeleton rows={5} asTable />
-            ) : !isCommittee && effectiveTab === 'my-articles' ? (
+            ) : effectiveTab === 'my-articles' ? (
 
-                /* TAB 1: Artículos (Autor o Supervisión Global Admin) */
+                /* TAB 1: Artículos y Versiones (Autor o Gestión Comité/Admin) */
                 <div className="flex flex-col gap-4 transition-opacity duration-200">
-                    {isAdmin && (
+                    {isManagerView && (
                         <div className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs sm:grid-cols-2">
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-gray-600">Buscar por título</label>
@@ -377,9 +390,13 @@ export default function Versions() {
                     {displayedArticles.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center">
                             <p className="text-gray-600 font-medium">
-                                {isAdmin ? 'No se encontraron artículos con los filtros seleccionados.' : 'No tienes artículos postulados.'}
+                                {isManagerView
+                                    ? adminSearch.trim() || adminStatusFilter
+                                        ? 'No se encontraron artículos con los filtros seleccionados.'
+                                        : 'No se encontraron artículos.'
+                                    : 'No tienes artículos postulados.'}
                             </p>
-                            {!isAdmin && (
+                            {!isManagerView && (
                                 <p className="text-xs text-gray-400 mt-1">Crea un artículo en el módulo de Artículos para comenzar.</p>
                             )}
                         </div>
@@ -389,7 +406,7 @@ export default function Versions() {
                                 label: art.status || 'POSTULADO',
                                 cls: 'bg-gray-100 text-gray-700 border-gray-200',
                             };
-                            const phaseDeadline = getActivePhaseDeadline(art.status, deadlines, !isAdmin);
+                            const phaseDeadline = getActivePhaseDeadline(art.status, deadlines, !isManagerView);
                             const isPrincipalAuthor = art.author === currentUser?.id;
                             const isSubmissionOpen =
                                 !deadlines?.submissions_deadline ||
@@ -402,10 +419,10 @@ export default function Versions() {
                                 new Date() <= new Date(deadlines.final_deadline);
 
                             const uploadConfig = (() => {
-                                if (isAdmin) return null;
+                                if (isManagerView) return null;
                                 if (art.status === 'POSTULADO') {
                                     return {
-                                        label: '📤 Reemplazar PDF Inicial',
+                                        label: 'Reemplazar PDF Inicial',
                                         fixedType: 'INICIAL',
                                         enabled: isPrincipalAuthor && isSubmissionOpen,
                                         title: !isPrincipalAuthor
@@ -417,7 +434,7 @@ export default function Versions() {
                                 }
                                 if (art.status === 'ACEPTADO') {
                                     return {
-                                        label: '📤 Subir Versión Corregida',
+                                        label: 'Subir Versión Corregida',
                                         fixedType: 'CORREGIDA',
                                         enabled: isPrincipalAuthor && isCorrectionOpen,
                                         title: !isPrincipalAuthor
@@ -429,7 +446,7 @@ export default function Versions() {
                                 }
                                 if (art.status === 'CON_AVAL_PRESENTACION') {
                                     return {
-                                        label: '📤 Subir Versión Final y Copyright',
+                                        label: 'Subir Versión Final y Copyright',
                                         fixedType: 'FINAL',
                                         enabled: isPrincipalAuthor && isFinalOpen,
                                         title: !isPrincipalAuthor
@@ -447,10 +464,16 @@ export default function Versions() {
                             );
 
                             const reviews = art.reviews || [];
+                            const currentUserReview = reviews.find((r) => r.evaluator === currentUser?.id);
+                            const hidePeerEvaluations =
+                                isCommittee &&
+                                !isAdmin &&
+                                Boolean(currentUserReview) &&
+                                currentUserReview.is_approved === null;
                             const endorsementsCount = reviews.filter((r) => r.presentation_endorsement).length;
                             const pubEndorsementsCount = reviews.some((r) => r.publication_endorsement) ? 1 : 0;
                             const evaluatedReviews = reviews.filter(
-                                (r) => r.is_approved !== null || r.comments
+                                (r) => r.has_evaluated || r.is_hidden_until_own_vote || r.is_approved !== null || r.comments
                             );
                             const isExpanded = Boolean(expandedReviewsMap[art.id]);
 
@@ -466,8 +489,9 @@ export default function Versions() {
                                                     {statusInfo.label}
                                                 </span>
                                                 {phaseDeadline?.date && (
-                                                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
-                                                        📅 {phaseDeadline.label}: {new Date(phaseDeadline.date).toLocaleDateString()}
+                                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                                        <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>{phaseDeadline.label}: {new Date(phaseDeadline.date).toLocaleDateString()}</span>
                                                     </span>
                                                 )}
                                             </div>
@@ -504,17 +528,18 @@ export default function Versions() {
                                             )}
                                         </div>
 
-                                        {/* Botón en esquina superior derecha: Asignar / Ver Jurados (Admin) o Subir versión (Autor) */}
-                                        {isAdmin ? (
+                                        {/* Botón en esquina superior derecha: Asignar / Ver Jurados (Admin o Comité) o Subir versión (Autor) */}
+                                        {isManagerView ? (
                                             <button
                                                 type="button"
                                                 onClick={() => {
                                                     setSelectedArticleForAssign(art);
                                                     setIsAssignOpen(true);
                                                 }}
-                                                className="shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                                className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
                                             >
-                                                👥 Asignar / Ver Jurados ({reviews.length}/3)
+                                                <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>Asignar / Ver Jurados ({reviews.length}/3)</span>
                                             </button>
                                         ) : uploadConfig && (
                                             <div className="flex flex-col items-end gap-1 shrink-0">
@@ -526,9 +551,10 @@ export default function Versions() {
                                                             setIsUploadOpen(true);
                                                         }}
                                                         disabled={!uploadConfig.enabled}
-                                                        className="rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition disabled:cursor-not-allowed disabled:opacity-50"
                                                     >
-                                                        {uploadConfig.label}
+                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                        <span>{uploadConfig.label}</span>
                                                     </button>
                                                 </Tooltip>
                                                 {!isPrincipalAuthor && (
@@ -542,8 +568,11 @@ export default function Versions() {
 
                                     {/* Progreso hacia aval de presentación cuando entregó corrección */}
                                     {art.status === 'CORRECCION_ENTREGADA' && (
-                                        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
-                                            ⏳ <strong>Corrección entregada:</strong> en verificación del comité ({endorsementsCount} de 3 avales recibidos; se requieren 2 de 3 para obtener el aval de presentación).
+                                        <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                                            <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            <span>
+                                                <strong>Corrección entregada:</strong> en verificación del comité ({endorsementsCount} de 3 avales recibidos; se requieren 2 de 3 para obtener el aval de presentación).
+                                            </span>
                                         </div>
                                     )}
 
@@ -586,16 +615,19 @@ export default function Versions() {
                                                 ))}
                                             </div>
                                         ) : (
-                                            <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                                                {isAdmin
-                                                    ? '⚠️ El autor aún no ha subido el PDF de la propuesta inicial.'
-                                                    : '⚠️ Aún no has subido el PDF de la propuesta inicial para este artículo.'}
+                                            <p className="flex items-center gap-2 text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                                                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                <span>
+                                                    {isManagerView
+                                                        ? 'El autor aún no ha subido el PDF de la propuesta inicial.'
+                                                        : 'Aún no has subido el PDF de la propuesta inicial para este artículo.'}
+                                                </span>
                                             </p>
                                         )}
                                     </div>
 
-                                    {/* Supervisión de Jurados, Evaluaciones y Avales (Solo Administrador) */}
-                                    {isAdmin && (
+                                    {/* Supervisión de Jurados, Evaluaciones y Avales (Administrador y Comité con bloqueo de no sesgo) */}
+                                    {isManagerView && (
                                         <div className="mt-4 border-t pt-3">
                                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                                                 <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -614,34 +646,44 @@ export default function Versions() {
                                             {/* Jurados asignados */}
                                             {reviews.length > 0 ? (
                                                 <div className="grid gap-2 sm:grid-cols-3">
-                                                    {reviews.map((r) => (
-                                                        <div key={r.id} className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
-                                                            <div className="flex items-center gap-2 min-w-0 mr-2">
-                                                                <UserAvatar
-                                                                    src={
-                                                                        r.evaluator === currentUser?.id
-                                                                            ? currentUser?.avatar || r.evaluator_avatar
-                                                                            : r.evaluator_avatar
-                                                                    }
-                                                                    name={r.evaluator_name}
-                                                                    size="xs"
-                                                                    variant="brand"
-                                                                />
-                                                                <span className="font-medium text-gray-800 truncate">
-                                                                    {r.evaluator_name}
-                                                                </span>
+                                                    {reviews.map((r) => {
+                                                        const isPeerHidden =
+                                                            r.is_hidden_until_own_vote ||
+                                                            (hidePeerEvaluations && r.evaluator !== currentUser?.id);
+                                                        const isEvaluated = r.has_evaluated ?? r.is_approved !== null;
+                                                        return (
+                                                            <div key={r.id} className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
+                                                                <div className="flex items-center gap-2 min-w-0 mr-2">
+                                                                    <UserAvatar
+                                                                        src={
+                                                                            r.evaluator === currentUser?.id
+                                                                                ? currentUser?.avatar || r.evaluator_avatar
+                                                                                : r.evaluator_avatar
+                                                                        }
+                                                                        name={r.evaluator_name}
+                                                                        size="xs"
+                                                                        variant="brand"
+                                                                    />
+                                                                    <span className="font-medium text-gray-800 truncate">
+                                                                        {r.evaluator_name}
+                                                                    </span>
+                                                                </div>
+                                                                {isPeerHidden ? (
+                                                                    <span className="shrink-0 rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
+                                                                        {isEvaluated ? 'Evaluado (oculto)' : 'Pendiente'}
+                                                                    </span>
+                                                                ) : isEvaluated ? (
+                                                                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                                        Evaluado
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                                                        Pendiente
+                                                                    </span>
+                                                                )}
                                                             </div>
-                                                            {r.is_approved !== null ? (
-                                                                <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                                                    Evaluado
-                                                                </span>
-                                                            ) : (
-                                                                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                                                                    Pendiente
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </div>
                                             ) : (
                                                 <p className="text-xs text-gray-400">Sin jurados asignados aún.</p>
@@ -662,6 +704,10 @@ export default function Versions() {
                                                     {isExpanded && (
                                                         <div className="mt-2 flex flex-col gap-2">
                                                             {evaluatedReviews.map((r) => {
+                                                                const isPeerHidden =
+                                                                    r.is_hidden_until_own_vote ||
+                                                                    (hidePeerEvaluations && r.evaluator !== currentUser?.id);
+                                                                const isEvaluated = r.has_evaluated ?? r.is_approved !== null;
                                                                 const avg = computeAverage(
                                                                     r.originality_score,
                                                                     r.relevance_score,
@@ -686,29 +732,44 @@ export default function Versions() {
                                                                                 </span>
                                                                             </div>
                                                                             <div className="flex items-center gap-1.5">
-                                                                                {avg && (
+                                                                                {!isPeerHidden && avg && (
                                                                                     <span className="rounded bg-white border border-gray-200 px-2 py-0.5 font-semibold text-gray-700">
                                                                                         Prom: {avg}/5
                                                                                     </span>
                                                                                 )}
-                                                                                {r.is_approved === true ? (
-                                                                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                                                                                        ✓ Aceptado
+                                                                                {isPeerHidden ? (
+                                                                                    <span className="rounded-full bg-gray-200 px-2 py-0.5 font-medium text-gray-600">
+                                                                                        {isEvaluated ? 'Evaluado (oculto)' : 'Pendiente'}
+                                                                                    </span>
+                                                                                ) : r.is_approved === true ? (
+                                                                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
+                                                                                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                        <span>Aceptado</span>
                                                                                     </span>
                                                                                 ) : (
-                                                                                    <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
-                                                                                        ✕ Rechazado
+                                                                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
+                                                                                        <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                                        <span>Rechazado</span>
                                                                                     </span>
                                                                                 )}
                                                                             </div>
                                                                         </div>
-                                                                        {r.originality_score && (
-                                                                            <p className="text-[11px] text-gray-500 mb-1">
-                                                                                Originalidad: <strong>{r.originality_score}</strong> · Pertinencia: <strong>{r.relevance_score}</strong> · Calidad Técnica: <strong>{r.technical_quality_score}</strong>
+                                                                        {isPeerHidden ? (
+                                                                            <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-500">
+                                                                                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                                <span>Evaluación oculta hasta que envíes tu propia evaluación inicial.</span>
                                                                             </p>
-                                                                        )}
-                                                                        {r.comments && (
-                                                                            <p className="italic text-gray-600">"{r.comments}"</p>
+                                                                        ) : (
+                                                                            <>
+                                                                                {r.originality_score && (
+                                                                                    <p className="text-[11px] text-gray-500 mb-1">
+                                                                                        Originalidad: <strong>{r.originality_score}</strong> · Pertinencia: <strong>{r.relevance_score}</strong> · Calidad Técnica: <strong>{r.technical_quality_score}</strong>
+                                                                                    </p>
+                                                                                )}
+                                                                                {r.comments && (
+                                                                                    <p className="italic text-gray-600">"{r.comments}"</p>
+                                                                                )}
+                                                                            </>
                                                                         )}
                                                                     </div>
                                                                 );
@@ -721,7 +782,7 @@ export default function Versions() {
                                     )}
 
                                     {/* Retroalimentación del Comité Científico (solo vista Autor, anónima) */}
-                                    {!isAdmin && evaluatedReviews.length > 0 && (
+                                    {!isManagerView && evaluatedReviews.length > 0 && (
                                         <div className="mt-4 border-t pt-3">
                                             <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
                                                 Retroalimentación del Comité Científico:
@@ -746,12 +807,14 @@ export default function Versions() {
                                                                         </span>
                                                                     )}
                                                                     {r.is_approved === true ? (
-                                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                                                                            ✓ Aceptado
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
+                                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                            <span>Aceptado</span>
                                                                         </span>
                                                                     ) : r.is_approved === false ? (
-                                                                        <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
-                                                                            ✕ Rechazado
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
+                                                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                                            <span>Rechazado</span>
                                                                         </span>
                                                                     ) : null}
                                                                 </div>
@@ -781,7 +844,7 @@ export default function Versions() {
                 <div className="flex flex-col gap-4 transition-opacity duration-200">
                     {myReviews.length === 0 ? (
                         <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center">
-                            <p className="text-gray-600 font-medium">No tienes artículos asignados para revisar.</p>
+                            <p className="text-gray-600 font-medium">No tienes artículos asignados para evaluar.</p>
                             <p className="text-xs text-gray-400 mt-1">Los artículos serán asignados automáticamente al cerrar las postulaciones.</p>
                         </div>
                     ) : (
@@ -813,18 +876,22 @@ export default function Versions() {
 
                                 const actionButton = needsInitialEval
                                     ? {
-                                          label: '📝 Realizar Evaluación',
+                                          icon: FilePenLine,
+                                          label: 'Realizar Evaluación',
                                           cls: 'bg-brand-500 text-white hover:bg-brand-600 shadow-xs',
                                       }
                                     : needsPresentationReview
                                     ? {
-                                          label: '📥 Revisar Versión Corregida',
+                                          icon: Download,
+                                          label: 'Revisar Versión Corregida',
                                           cls: 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs',
                                       }
                                     : {
-                                          label: '👁️ Ver Detalles y Evaluaciones',
+                                          icon: Eye,
+                                          label: 'Ver Detalles y Evaluaciones',
                                           cls: 'bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100',
                                       };
+                                const ActionIcon = actionButton.icon;
 
                                 return (
                                     <div key={rev.id} className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
@@ -845,7 +912,7 @@ export default function Versions() {
                                                         align="right"
                                                     >
                                                         <span
-                                                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                                                                 isExpired
                                                                     ? 'border-rose-200 bg-rose-50 text-rose-700'
                                                                     : isExpiringSoon
@@ -853,8 +920,22 @@ export default function Versions() {
                                                                     : 'border-gray-200 bg-gray-50 text-gray-600'
                                                             }`}
                                                         >
-                                                            {isExpired ? '⚠️ Vencida' : isExpiringSoon ? '⏳ Vence pronto: ' : '📅 '}
-                                                            {!isExpired && new Date(phaseDeadline.date).toLocaleDateString()}
+                                                            {isExpired ? (
+                                                                <>
+                                                                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Vencida</span>
+                                                                </>
+                                                            ) : isExpiringSoon ? (
+                                                                <>
+                                                                    <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Vence pronto: {new Date(phaseDeadline.date).toLocaleDateString()}</span>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>{new Date(phaseDeadline.date).toLocaleDateString()}</span>
+                                                                </>
+                                                            )}
                                                         </span>
                                                     </Tooltip>
                                                 )}
@@ -877,9 +958,15 @@ export default function Versions() {
                                                 <div className="flex items-center justify-between">
                                                     <span className="text-gray-600">Evaluación inicial:</span>
                                                     {rev.is_approved === true ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Aprobado</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Aprobado</span>
+                                                        </span>
                                                     ) : rev.is_approved === false ? (
-                                                        <span className="font-semibold text-rose-700">✕ Rechazado</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+                                                            <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Rechazado</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="font-semibold text-amber-700">Pendiente</span>
                                                     )}
@@ -889,7 +976,10 @@ export default function Versions() {
                                                     {rev.presentation_decision === false ? (
                                                         <span className="font-semibold text-rose-700">No avalado</span>
                                                     ) : hasPresentationVote ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Emitido</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Emitido</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="text-gray-400 font-medium">Pendiente</span>
                                                     )}
@@ -897,7 +987,10 @@ export default function Versions() {
                                                 <div className="flex items-center justify-between">
                                                     <span className="text-gray-600">Aval Publicación:</span>
                                                     {rev.publication_endorsement ? (
-                                                        <span className="font-semibold text-emerald-700">✓ Emitido</span>
+                                                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                                            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                            <span>Emitido</span>
+                                                        </span>
                                                     ) : (
                                                         <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
                                                             Post-evento
@@ -912,9 +1005,10 @@ export default function Versions() {
                                                 setSelectedReview(rev);
                                                 setIsReviewOpen(true);
                                             }}
-                                            className={`mt-4 w-full rounded-lg py-2 text-xs font-semibold transition ${actionButton.cls}`}
+                                            className={`mt-4 w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${actionButton.cls}`}
                                         >
-                                            {actionButton.label}
+                                            <ActionIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            <span>{actionButton.label}</span>
                                         </button>
                                     </div>
                                 );
@@ -958,7 +1052,7 @@ export default function Versions() {
                 onSuccess={fetchData}
             />
 
-            {/* Modal de asignación / consulta de jurados (Admin) */}
+            {/* Modal de asignación / consulta de jurados (Admin / Comité) */}
             <AssignEvaluatorsModal
                 isOpen={isAssignOpen}
                 onClose={() => {
@@ -974,6 +1068,11 @@ export default function Versions() {
                         if (isAdmin) {
                             getPendingReminders()
                                 .then((remRes) => setPendingSummary(remRes.data))
+                                .catch(() => {});
+                        }
+                        if (isCommittee) {
+                            getMyReviews({ active_role: activeRole })
+                                .then((revRes) => setMyReviews(revRes.data))
                                 .catch(() => {});
                         }
                     } else {

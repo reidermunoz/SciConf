@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { createArticle, updateArticle, THEMATIC_LINES } from '../../api/articleApi';
+import LoadingButton from '../ui/LoadingButton';
 
 const EMPTY_COAUTHOR = {
     first_name: '',
@@ -140,8 +141,10 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                     </h3>
                     <button
                         type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
+                        onClick={() => !loading && onClose()}
+                        disabled={loading}
+                        aria-label="Cerrar modal"
+                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         ✕
                     </button>
@@ -155,10 +158,11 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                         <input
                             type="text"
                             required
+                            disabled={loading}
                             value={formData.title}
                             onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                             placeholder="Ej. Arquitecturas Modernas en Sistemas Distribuidos"
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                     </div>
 
@@ -170,8 +174,9 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                             </label>
                             <select
                                 value={formData.thematic_line}
+                                disabled={loading}
                                 onChange={(e) => setFormData({ ...formData, thematic_line: e.target.value })}
-                                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             >
                                 {THEMATIC_LINES.map((line) => (
                                     <option key={line} value={line}>
@@ -189,10 +194,11 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                             <input
                                 type="text"
                                 required
+                                disabled={loading}
                                 value={formData.keywords}
                                 onChange={(e) => setFormData({ ...formData, keywords: e.target.value })}
                                 placeholder="Ej. IA, Microservicios, Cloud"
-                                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             />
                         </div>
                     </div>
@@ -205,10 +211,11 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                         <textarea
                             required
                             rows={4}
+                            disabled={loading}
                             value={formData.abstract}
                             onChange={(e) => setFormData({ ...formData, abstract: e.target.value })}
                             placeholder="Describe los objetivos, metodología, resultados y conclusiones del artículo..."
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                     </div>
 
@@ -235,8 +242,9 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                             type="file"
                             accept=".pdf,application/pdf"
                             required={!isEditing}
+                            disabled={loading}
                             onChange={(e) => setInitialPdf(e.target.files?.[0] || null)}
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-brand-700 hover:file:bg-brand-100 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                     </div>
 
@@ -251,8 +259,9 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                             </div>
                             <button
                                 type="button"
+                                disabled={loading}
                                 onClick={handleAddCoauthor}
-                                className="rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 transition"
+                                className="rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 + Agregar coautor
                             </button>
@@ -270,8 +279,9 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                                             </span>
                                             <button
                                                 type="button"
+                                                disabled={loading}
                                                 onClick={() => handleRemoveCoauthor(idx)}
-                                                className="text-xs font-medium text-red-600 hover:underline"
+                                                className="text-xs font-medium text-red-600 hover:underline cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                                             >
                                                 Eliminar
                                             </button>
@@ -280,34 +290,38 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                                             <input
                                                 type="text"
                                                 required
+                                                disabled={loading}
                                                 placeholder="Nombre *"
                                                 value={coauthor.first_name}
                                                 onChange={(e) => handleCoauthorChange(idx, 'first_name', e.target.value)}
-                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                             />
                                             <input
                                                 type="text"
                                                 required
+                                                disabled={loading}
                                                 placeholder="Apellido *"
                                                 value={coauthor.last_name}
                                                 onChange={(e) => handleCoauthorChange(idx, 'last_name', e.target.value)}
-                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                             />
                                             <input
                                                 type="email"
                                                 required
+                                                disabled={loading}
                                                 placeholder="Correo electrónico *"
                                                 value={coauthor.email}
                                                 onChange={(e) => handleCoauthorChange(idx, 'email', e.target.value)}
-                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                             />
                                             <input
                                                 type="text"
                                                 required
+                                                disabled={loading}
                                                 placeholder="Universidad de afiliación *"
                                                 value={coauthor.university}
                                                 onChange={(e) => handleCoauthorChange(idx, 'university', e.target.value)}
-                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500"
+                                                className="h-9 rounded-lg border border-gray-300 px-3 text-xs outline-none focus:border-brand-500 disabled:bg-gray-50 disabled:cursor-not-allowed"
                                             />
                                         </div>
                                     </div>
@@ -322,17 +336,19 @@ export default function ArticleModal({ isOpen, onClose, onSaved, articleToEdit =
                             type="button"
                             onClick={onClose}
                             disabled={loading}
-                            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition"
+                            className="h-10 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={loading}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 transition disabled:opacity-50"
+                            loading={loading}
+                            loadingText={initialPdf || !isEditing ? 'Subiendo...' : 'Guardando...'}
+                            variant="primary"
+                            size="md"
                         >
-                            {loading ? 'Guardando...' : isEditing ? 'Guardar Cambios' : 'Proponer Artículo'}
-                        </button>
+                            {isEditing ? 'Guardar Cambios' : 'Proponer Artículo'}
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

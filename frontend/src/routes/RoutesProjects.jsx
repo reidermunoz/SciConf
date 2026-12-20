@@ -3,7 +3,6 @@ import { Toaster } from 'react-hot-toast';
 import AppLayout from '../components/layout/AppLayout';
 import Home from '../pages/Home';
 import Users from '../pages/users/Users';
-import CreateUser from '../pages/users/CreateUser';
 import LoginForm from '../pages/auth/LoginForm';
 import RegisterForm from '../pages/auth/RegisterForm';
 import ForgotPassword from '../pages/auth/ForgotPassword';
@@ -45,7 +44,7 @@ export default function RoutesProjects() {
                         {/* Solo Admin y Comité pueden consultar el directorio y crear usuarios */}
                         <Route element={<ManageUsersRoute />}>
                             <Route path="/users" element={<Users />} />
-                            <Route path="/create-user" element={<CreateUser />} />
+                            <Route path="/create-user" element={<Navigate to="/users" replace />} />
                         </Route>
                         {/* Redirección automática de /dashboard hacia Inicio */}
                         <Route path="/dashboard" element={<Navigate to="/" replace />} />

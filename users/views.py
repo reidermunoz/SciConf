@@ -1,21 +1,87 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import status
-from django.shortcuts import render
-from rest_framework import viewsets, permissions, status
-from .models import User, Role
-from .serializers import UserSerializer, RoleSerializer, resolve_user_avatar_url
-from .permissions import IsAdminOrCommittee, IsAdminUser, CanCreateUser, has_role, ADMIN, COMMITTEE, COMMITTEE_ROLES
-from django.db import models
+import random
+import threading
 
-import random 
+from django.conf import settings
 from django.core.mail import send_mail
-from .models import User, Role, PasswordResetCode
+from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
+from django.db import models
+from rest_framework import viewsets, permissions, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-import string
-from django.conf import settings
-from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
+from .models import User, Role, PasswordResetCode
+from .serializers import UserSerializer, RoleSerializer, resolve_user_avatar_url
+from .permissions import (
+    ACTIVE_ROLE_ADMIN,
+    ACTIVE_ROLE_COMMITTEE,
+    ADMIN,
+    CanCreateUser,
+    IsAdminOrCommittee,
+    IsAdminUser,
+    has_role,
+    resolve_request_active_role,
+)
+
+
+def _parse_bool_flag(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        val = value.strip().lower()
+        if val in ('false', '0', 'no', 'off', ''):
+            return False
+        if val in ('true', '1', 'yes', 'on'):
+            return True
+    return None
+
+
+def _send_account_created_email(user, created_by_staff=False):
+    """Envía correo electrónico de confirmación al crear una cuenta en SciConf."""
+    if not user or not user.email:
+        return
+    role_names = list(user.roles.values_list('name', flat=True))
+    roles_label = ', '.join(role_names) if role_names else 'Autor'
+    display_name = user.first_name or user.username
+    subject = 'Bienvenido a SciConf · Cuenta creada exitosamente'
+    if created_by_staff:
+        intro = (
+            f"Hola {display_name},\n\n"
+            f"Se ha creado tu cuenta en la plataforma SciConf por parte del equipo organizador.\n"
+        )
+    else:
+        intro = (
+            f"Hola {display_name},\n\n"
+            f"Tu registro en la plataforma SciConf se ha completado exitosamente.\n"
+        )
+    message = (
+        f"{intro}\n"
+        f"Detalles de tu cuenta:\n"
+        f"  • Usuario: {user.username}\n"
+        f"  • Correo: {user.email}\n"
+        f"  • Rol(es) asignado(s): {roles_label}\n\n"
+        f"Ya puedes iniciar sesión en SciConf con tu correo o usuario y contraseña.\n"
+    )
+
+    def _send():
+        try:
+            send_mail(
+                subject=subject,
+                message=message,
+                from_email=None,
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
+        except Exception:
+            pass
+
+    backend_name = (getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    if 'smtp' in backend_name:
+        threading.Thread(target=_send, daemon=True).start()
+    else:
+        _send()
 
 class CaptchaView(APIView):
     """
@@ -107,6 +173,7 @@ class LoginView(APIView):
                     'phone': user.phone or "",
                     'institution': user.institution or "",
                     'avatar': resolve_user_avatar_url(user.avatar, request=request),
+                    'expertise_lines': user.expertise_lines or [],
                     'roles': list(user.roles.values_list('name', flat=True)),
                     'is_active': user.is_active,
                 }
@@ -146,7 +213,9 @@ class UserViewSet(viewsets.ModelViewSet):
             .all()
         )
 
-        if self.action == 'list' and not has_role(self.request.user, ADMIN, *COMMITTEE_ROLES):
+        if self.action == 'list' and resolve_request_active_role(self.request) not in (
+            ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE
+        ):
             queryset = queryset.filter(id=self.request.user.id)
 
         role = self.request.query_params.get('role')
@@ -179,13 +248,26 @@ class UserViewSet(viewsets.ModelViewSet):
             permission_classes = [permissions.IsAuthenticated, IsAdminOrCommittee]
         return [p() for p in permission_classes]
 
+    def perform_create(self, serializer):
+        created_by_staff = bool(
+            self.request.user
+            and self.request.user.is_authenticated
+            and resolve_request_active_role(self.request) in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE)
+        )
+        user = serializer.save()
+        _send_account_created_email(user, created_by_staff=created_by_staff)
+
     def has_object_permission_to_update(self, request, obj):
-        """Puede editar si es el propio usuario O es Admin/Comité."""
-        return obj == request.user or has_role(request.user, ADMIN, *COMMITTEE_ROLES)
+        """Puede editar si es el propio usuario O su rol activo es Admin/Comité."""
+        return obj == request.user or resolve_request_active_role(request) in (
+            ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE
+        )
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance != request.user and not has_role(request.user, ADMIN, *COMMITTEE_ROLES):
+        if instance != request.user and resolve_request_active_role(request) not in (
+            ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE
+        ):
             return Response(
                 {'error': 'No tienes permiso para consultar los datos de otro usuario.'},
                 status=status.HTTP_403_FORBIDDEN
@@ -194,6 +276,9 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
+        active_role = resolve_request_active_role(request)
+        is_requester_admin = active_role == ACTIVE_ROLE_ADMIN
+        is_requester_staff = active_role in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE)
 
         # Verifica permiso de objeto
         if not self.has_object_permission_to_update(request, instance):
@@ -203,14 +288,13 @@ class UserViewSet(viewsets.ModelViewSet):
             )
 
         # Jerarquía: el Comité Científico no puede modificar los datos de un Administrador
-        is_requester_admin = has_role(request.user, ADMIN)
         if instance != request.user and not is_requester_admin and has_role(instance, ADMIN):
             return Response(
                 {'error': 'El Comité Científico no puede modificar los datos de un Administrador del Sistema.'},
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Solo Admin o Comité pueden cambiar roles (Comité solo Autor o Comité)
+        # Solo Admin o Comité (en su rol activo) pueden cambiar roles
         if 'roles' in request.data:
             raw_roles = request.data.get('roles') or []
             try:
@@ -219,32 +303,47 @@ class UserViewSet(viewsets.ModelViewSet):
                 new_roles = raw_roles
             current_role_ids = sorted(instance.roles.values_list('id', flat=True))
             if new_roles != current_role_ids:
-                if not has_role(request.user, ADMIN, *COMMITTEE_ROLES):
+                if not is_requester_staff:
                     return Response(
                         {'error': 'No tienes permiso para cambiar roles.'},
                         status=status.HTTP_403_FORBIDDEN
                     )
-                if not is_requester_admin:
-                    admin_role_ids = set(Role.objects.filter(name=ADMIN).values_list('id', flat=True))
-                    if isinstance(new_roles, list) and set(new_roles).intersection(admin_role_ids):
-                        return Response(
-                            {'error': 'El Comité Científico solo puede asignar roles de Autor o Miembro Comité Científico.'},
-                            status=status.HTTP_403_FORBIDDEN
-                        )
-            
+                admin_role_ids = set(Role.objects.filter(name=ADMIN).values_list('id', flat=True))
+                wants_admin = isinstance(new_roles, list) and bool(set(new_roles).intersection(admin_role_ids))
+                if not is_requester_admin and wants_admin:
+                    return Response(
+                        {'error': 'El Comité Científico solo puede asignar roles de Autor o Miembro Comité Científico.'},
+                        status=status.HTTP_403_FORBIDDEN
+                    )
+                if wants_admin and User.objects.filter(roles__name=ADMIN).exclude(id=instance.id).exists():
+                    return Response(
+                        {'error': 'Solo puede existir un Administrador del Sistema.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                if (
+                    has_role(instance, ADMIN)
+                    and not wants_admin
+                    and not User.objects.filter(roles__name=ADMIN).exclude(id=instance.id).exists()
+                ):
+                    return Response(
+                        {'error': 'Debe permanecer al menos un Administrador del Sistema.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
         # Solo Admin o Comité pueden cambiar el estado 'is_active'
         if 'is_active' in request.data:
-            if not has_role(request.user, ADMIN, *COMMITTEE_ROLES):
+            if not is_requester_staff:
                 return Response(
                     {'error': 'Solo el Administrador o el Comité Científico pueden habilitar o deshabilitar usuarios.'},
                     status=status.HTTP_403_FORBIDDEN
                 )
-            if instance == request.user and request.data.get('is_active') is False:
+            parsed_is_active = _parse_bool_flag(request.data.get('is_active'))
+            if instance == request.user and parsed_is_active is False:
                 return Response(
                     {'error': 'No puedes deshabilitar tu propia cuenta en uso.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            if request.data.get('is_active') is False and instance.article_reviews.filter(is_approved__isnull=True).exists():
+            if parsed_is_active is False and instance.article_reviews.filter(is_approved__isnull=True).exists():
                 return Response(
                     {'error': 'No se puede desactivar este usuario porque tiene evaluaciones pendientes. Reasigna sus revisiones primero.'},
                     status=status.HTTP_400_BAD_REQUEST
@@ -253,34 +352,48 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        if not has_role(request.user, ADMIN) and has_role(instance, ADMIN):
+        if instance == request.user:
+            return Response(
+                {'error': 'No puedes eliminar tu propia cuenta en uso.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if resolve_request_active_role(request) != ACTIVE_ROLE_ADMIN and has_role(instance, ADMIN):
             return Response(
                 {'error': 'El Comité Científico no puede eliminar a un Administrador del Sistema.'},
                 status=status.HTTP_403_FORBIDDEN
+            )
+        if has_role(instance, ADMIN) and not User.objects.filter(roles__name=ADMIN).exclude(id=instance.id).exists():
+            return Response(
+                {'error': 'No se puede eliminar al único Administrador del Sistema.'},
+                status=status.HTTP_400_BAD_REQUEST
             )
         if instance.article_reviews.filter(is_approved__isnull=True).exists():
             return Response(
                 {'error': 'No se puede eliminar este usuario porque tiene evaluaciones pendientes. Reasigna sus revisiones primero.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        if instance.article_reviews.filter(is_approved__isnull=False).exists():
+        if instance.article_reviews.filter(is_approved__isnull=False).exists() or instance.articles.exists():
             instance.is_active = False
             instance.save(update_fields=['is_active'])
             return Response(
-                {'message': 'Cuenta desactivada para conservar el historial académico.', 'deactivated': True},
+                {'message': 'Cuenta desactivada para conservar el historial académico y artículos asociados.', 'deactivated': True},
                 status=status.HTTP_200_OK
             )
         return super().destroy(request, *args, **kwargs)
-
-
 
     def partial_update(self, request, *args, **kwargs):
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
 
+
 class RoleViewSet(viewsets.ModelViewSet):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [permissions.IsAuthenticated()]
+        return [permissions.IsAuthenticated(), IsAdminUser()]
 
 class RequestPasswordResetView(APIView):
     """Paso 1: Recibe el correo genera un pin de 6 digitos y lo envia por email real"""

@@ -1,6 +1,40 @@
 from django.db import models
 from django.conf import settings
 
+
+class Conference(models.Model):
+    """Edición de una conferencia científica gestionada en SciConf (soporte multi-edición)."""
+    name = models.CharField(max_length=160, verbose_name='Nombre de la conferencia')
+    year = models.PositiveIntegerField(verbose_name='Año / Edición')
+    description = models.TextField(blank=True, default='', verbose_name='Descripción')
+    is_active = models.BooleanField(default=True, verbose_name='Edición activa por defecto')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_active', '-year', '-created_at']
+        verbose_name = 'Conferencia / Edición'
+        verbose_name_plural = 'Conferencias / Ediciones'
+
+    def __str__(self):
+        return f"{self.name} ({self.year})"
+
+    @classmethod
+    def get_default(cls):
+        active = cls.objects.filter(is_active=True).first()
+        if active:
+            return active
+        existing = cls.objects.first()
+        if existing:
+            return existing
+        return cls.objects.create(
+            name='SciConf 2026',
+            year=2026,
+            description='Edición principal de la conferencia científica SciConf.',
+            is_active=True,
+        )
+
+
 class ThematicLine(models.TextChoices):
         INTELLIGENT_SYSTEMS = 'Sistemas Inteligentes', 'Sistemas Inteligentes'
         IT_TECHNOLOGIES = 'Tecnologias en informática', 'Tecnologias en informática'
@@ -24,6 +58,14 @@ class VersionType(models.TextChoices):
     FINAL = 'FINAL', 'Versión final para publicación'
 
 class Article(models.Model):
+        conference = models.ForeignKey(
+                Conference,
+                on_delete=models.CASCADE,
+                related_name='articles',
+                null=True,
+                blank=True,
+                verbose_name='Conferencia / Edición'
+        )
         title=models.CharField(max_length=255, verbose_name='Título')
         abstract = models.TextField(verbose_name='Resumen')
         keywords = models.CharField(max_length=255, blank=True, default='', verbose_name='Palabras clave')
@@ -61,6 +103,11 @@ class Article(models.Model):
             ordering = ['-created_at']
             verbose_name = 'Artículo'
             verbose_name_plural = 'Artículos'
+
+        def save(self, *args, **kwargs):
+            if self.conference_id is None:
+                self.conference = Conference.get_default()
+            super().save(*args, **kwargs)
 
         def __str__(self):
             return f"{self.title} - {self.author.get_full_name() or self.author.username}"
@@ -196,7 +243,15 @@ class ArticleReview(models.Model):
         return f"Revisión de {self.evaluator.username} para {self.article.title}"
 
 class ConferenceDeadline(models.Model):
-    """Fechas límite globales para el ciclo de conferencias"""
+    """Fechas límite para una edición de conferencia."""
+    conference = models.OneToOneField(
+        Conference,
+        on_delete=models.CASCADE,
+        related_name='deadline_config',
+        null=True,
+        blank=True,
+        verbose_name='Conferencia / Edición'
+    )
     submissions_deadline = models.DateTimeField(
         verbose_name='Límite de postulación inicial'
     )
@@ -218,8 +273,14 @@ class ConferenceDeadline(models.Model):
     class Meta:
         verbose_name = 'Fecha límite de la conferencia'
         verbose_name_plural = 'Fechas límite de la conferencia'
+
+    def save(self, *args, **kwargs):
+        if self.conference_id is None:
+            self.conference = Conference.get_default()
+        super().save(*args, **kwargs)
+
     def __str__(self):
-        return "Fechas límite de SciConf"
+        return f"Fechas límite - {self.conference}" if self.conference_id else "Fechas límite de SciConf"
 
 
 class AgendaStatus(models.TextChoices):
@@ -228,7 +289,15 @@ class AgendaStatus(models.TextChoices):
 
 
 class ConferenceScheduleConfig(models.Model):
-    """Configuración general del horario, fechas y estado de la agenda de la conferencia."""
+    """Configuración general del horario, fechas y estado de la agenda de una edición."""
+    conference = models.OneToOneField(
+        Conference,
+        on_delete=models.CASCADE,
+        related_name='schedule_config',
+        null=True,
+        blank=True,
+        verbose_name='Conferencia / Edición'
+    )
     start_date = models.DateField(verbose_name='Fecha de inicio de la conferencia')
     end_date = models.DateField(verbose_name='Fecha de fin de la conferencia')
     daily_start_time = models.TimeField(default='08:00', verbose_name='Hora de inicio de jornada diaria')
@@ -255,20 +324,39 @@ class ConferenceScheduleConfig(models.Model):
         verbose_name = 'Configuración de agenda de la conferencia'
         verbose_name_plural = 'Configuraciones de agenda de la conferencia'
 
+    def save(self, *args, **kwargs):
+        if self.conference_id is None:
+            self.conference = Conference.get_default()
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Agenda SciConf ({self.start_date} a {self.end_date}) - {self.agenda_status}"
 
 
 class Room(models.Model):
-    """Sala disponible para sesiones en paralelo durante la conferencia."""
-    name = models.CharField(max_length=120, unique=True, verbose_name='Nombre de la sala')
+    """Sala disponible para sesiones en paralelo durante una edición de la conferencia."""
+    conference = models.ForeignKey(
+        Conference,
+        on_delete=models.CASCADE,
+        related_name='rooms',
+        null=True,
+        blank=True,
+        verbose_name='Conferencia / Edición'
+    )
+    name = models.CharField(max_length=120, verbose_name='Nombre de la sala')
     capacity = models.PositiveIntegerField(default=50, verbose_name='Capacidad')
     is_active = models.BooleanField(default=True, verbose_name='Sala activa')
 
     class Meta:
         ordering = ['name']
+        unique_together = ('conference', 'name')
         verbose_name = 'Sala'
         verbose_name_plural = 'Salas'
+
+    def save(self, *args, **kwargs):
+        if self.conference_id is None:
+            self.conference = Conference.get_default()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} (Cap. {self.capacity})"
@@ -276,6 +364,14 @@ class Room(models.Model):
 
 class AgendaSession(models.Model):
     """Sesión temática en una sala, fecha y rango horario específico."""
+    conference = models.ForeignKey(
+        Conference,
+        on_delete=models.CASCADE,
+        related_name='sessions',
+        null=True,
+        blank=True,
+        verbose_name='Conferencia / Edición'
+    )
     title = models.CharField(max_length=200, verbose_name='Título de la sesión')
     thematic_line = models.CharField(
         max_length=50,
@@ -298,6 +394,14 @@ class AgendaSession(models.Model):
         ordering = ['date', 'start_time', 'room__name']
         verbose_name = 'Sesión de agenda'
         verbose_name_plural = 'Sesiones de agenda'
+
+    def save(self, *args, **kwargs):
+        if self.conference_id is None:
+            if self.room_id and self.room.conference_id:
+                self.conference_id = self.room.conference_id
+            else:
+                self.conference = Conference.get_default()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.title} ({self.thematic_line}) - {self.room.name} [{self.date} {self.start_time}-{self.end_time}]"
@@ -353,6 +457,8 @@ class NotificationType(models.TextChoices):
     ARTICLE_APPROVED = 'ARTICLE_APPROVED', 'Aval otorgado'
     ARTICLE_SUBMITTED = 'ARTICLE_SUBMITTED', 'Nuevo artículo postulado'
     REVIEWS_COMPLETED = 'REVIEWS_COMPLETED', 'Evaluaciones completadas'
+    AGENDA_PUBLISHED = 'AGENDA_PUBLISHED', 'Agenda oficial publicada'
+    AGENDA_UPDATED = 'AGENDA_UPDATED', 'Agenda actualizada'
 
 
 class Notification(models.Model):

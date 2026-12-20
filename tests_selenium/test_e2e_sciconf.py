@@ -98,7 +98,7 @@ class SciConfDisableArticleE2ETests(unittest.TestCase):
         self.wait.until(EC.url_to_be(f"{BASE_URL}/"))
         self.wait.until(
             EC.visibility_of_element_located(
-                (By.XPATH, "//h2[contains(text(), 'Hola,') or contains(text(), 'Bienvenido a SciConf')]")
+                (By.XPATH, "//*[self::h1 or self::h2][contains(text(), 'Hola,') or contains(text(), 'Bienvenido a SciConf')]")
             )
         )
 

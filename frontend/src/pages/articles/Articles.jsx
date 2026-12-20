@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { Eye, Users, Pencil, Ban } from 'lucide-react';
+import { Eye, Users, Pencil, Ban, Upload, FilePenLine, RefreshCw, FilePlus2 } from 'lucide-react';
 import { getArticles, getDeadlines, THEMATIC_LINES } from '../../api/articleApi';
 import useAuth from '../../hooks/useAuth';
 import ArticleModal from '../../components/articles/ArticleModal';
@@ -12,23 +12,23 @@ import UploadVersionModal from '../../components/articles/UploadVersionModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { TableSkeleton } from '../../components/ui/Skeletons';
 import UserAvatar from '../../components/ui/UserAvatar';
+import Pagination from '../../components/ui/Pagination';
+
+const ARTICLES_PAGE_SIZE = 10;
 
 const ARTICLE_STATUS_OPTIONS = [
     { value: 'POSTULADO', label: 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
     { value: 'EN_REVISION', label: 'EN REVISIÓN', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
     { value: 'ACEPTADO', label: 'ACEPTADO', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     { value: 'RECHAZADO', label: 'RECHAZADO', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+    { value: 'CORRECCION_ENTREGADA', label: 'CORRECCIÓN ENTREGADA', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
     { value: 'CON_AVAL_PRESENTACION', label: 'CON AVAL PARA PRESENTACIÓN', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    { value: 'FINAL_ENTREGADO', label: 'VERSIÓN FINAL ENTREGADA', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
     { value: 'CON_AVAL_PUBLICACION', label: 'CON AVAL PARA PUBLICACIÓN', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
 ];
 
-const EXTRA_STATUS_BADGES = {
-    CORRECCION_ENTREGADA: { label: 'CORRECCIÓN ENTREGADA', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-    FINAL_ENTREGADO: { label: 'VERSIÓN FINAL ENTREGADA', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-};
-
 const getStatusBadge = (status) => {
-    const found = ARTICLE_STATUS_OPTIONS.find((opt) => opt.value === status) || EXTRA_STATUS_BADGES[status];
+    const found = ARTICLE_STATUS_OPTIONS.find((opt) => opt.value === status);
     return found || { label: status || 'POSTULADO', cls: 'bg-gray-100 text-gray-700 border-gray-200' };
 };
 
@@ -48,6 +48,7 @@ export default function Articles() {
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [thematicFilter, setThematicFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
 
     // Estados para controlar los modales
     const [isCreateOrEditOpen, setIsCreateOrEditOpen] = useState(false);
@@ -178,14 +179,30 @@ export default function Articles() {
         setIsUploadOpen(true);
     };
     const showLoading = loading || loadedRole !== activeRole;
+    const totalPages = Math.max(1, Math.ceil(articles.length / ARTICLES_PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedArticles = articles.slice(
+        (safePage - 1) * ARTICLES_PAGE_SIZE,
+        safePage * ARTICLES_PAGE_SIZE
+    );
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [debouncedSearch, thematicFilter, statusFilter, activeRole]);
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
+
     const hasFilters = Boolean(search || thematicFilter || statusFilter !== '');
-    const emptyArticlesMessage = hasFilters
-        ? 'No se encontraron artículos con los criterios seleccionados.'
-        : isCommittee
-        ? 'No tienes artículos asignados para evaluar.'
-        : isAuthor
-        ? 'No tienes artículos postulados ni como coautor.'
-        : 'No hay artículos postulados en la conferencia.';
+    const emptyArticlesMessage =
+        isCommittee || isAdmin
+            ? 'No se encontraron artículos.'
+            : hasFilters
+            ? 'No se encontraron artículos con los criterios seleccionados.'
+            : 'No tienes artículos postulados ni como coautor.';
 
     return (
         <div className="flex flex-col gap-6">
@@ -199,49 +216,41 @@ export default function Articles() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                    {canCreateArticle && (
+                        <Tooltip
+                            text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
+                            position="bottom"
+                            align="center"
+                        >
+                            <button
+                                type="button"
+                                onClick={handleOpenCreate}
+                                disabled={!isSubmissionOpen}
+                                className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-blue-600 bg-blue-600 text-xs font-medium leading-none whitespace-nowrap text-white shadow-xs transition-all duration-150 cursor-pointer hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600 disabled:active:scale-100"
+                            >
+                                <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>Proponer artículo</span>
+                            </button>
+                        </Tooltip>
+                    )}
                     <Tooltip
                         text="Actualizar artículos desde la base de datos"
                         position="bottom"
-                        align={canCreateArticle ? 'center' : 'right'}
+                        align="right"
                     >
                         <button
                             type="button"
                             onClick={() => fetchArticles(true)}
                             disabled={showLoading}
-                            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 shadow-xs hover:bg-gray-50 hover:text-brand-600 transition disabled:opacity-60"
+                            className="h-9 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-medium leading-none whitespace-nowrap text-slate-700 shadow-xs transition-all duration-150 cursor-pointer hover:bg-slate-50 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                className={`size-4 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                            </svg>
+                            <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${showLoading ? 'animate-spin text-brand-600' : ''}`}
+                                aria-hidden="true"
+                            />
                             <span>Actualizar</span>
                         </button>
                     </Tooltip>
-                    {canCreateArticle && (
-                        <Tooltip
-                            text={!isSubmissionOpen ? 'El plazo de postulaciones ha finalizado' : 'Proponer nuevo artículo'}
-                            position="bottom"
-                            align="right"
-                        >
-                            <button
-                                onClick={handleOpenCreate}
-                                disabled={!isSubmissionOpen}
-                                className="rounded-lg bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                + Proponer artículo
-                            </button>
-                        </Tooltip>
-                    )}
                 </div>
             </div>
 
@@ -332,7 +341,7 @@ export default function Articles() {
                                     </td>
                                 </tr>
                             ) : (
-                                articles.map((article) => (
+                                paginatedArticles.map((article) => (
                                     <tr key={article.id} className="hover:bg-slate-50/80 transition">
                                         
                                         {/* Título */}
@@ -451,9 +460,10 @@ export default function Articles() {
                                                                     <button
                                                                         onClick={() => handleOpenUpload(article, 'FINAL')}
                                                                         disabled={!canUploadFinal}
-                                                                        className="rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-purple-700 hover:bg-purple-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
                                                                     >
-                                                                        📤 Subir Versión Final y Copyright
+                                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                        <span>Subir Versión Final y Copyright</span>
                                                                     </button>
                                                                 </Tooltip>
                                                             ) : (
@@ -471,9 +481,10 @@ export default function Articles() {
                                                                     <button
                                                                         onClick={() => handleOpenUpload(article, 'CORREGIDA')}
                                                                         disabled={!canUploadCorrection}
-                                                                        className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 transition text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
                                                                     >
-                                                                        📤 Subir versión
+                                                                        <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                        <span>Subir versión</span>
                                                                     </button>
                                                                 </Tooltip>
                                                             )
@@ -484,9 +495,10 @@ export default function Articles() {
                                                             <Tooltip text="Evaluar artículo y emitir avales" position="top" align="right">
                                                                 <button
                                                                     onClick={() => handleOpenReview(assignedReview)}
-                                                                    className="rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
+                                                                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 border border-brand-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition cursor-pointer"
                                                                 >
-                                                                    📝 Evaluar
+                                                                    <FilePenLine className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                                    <span>Evaluar</span>
                                                                 </button>
                                                             </Tooltip>
                                                         )}
@@ -526,6 +538,15 @@ export default function Articles() {
                         </tbody>
                     </table>
                 </div>
+                {!showLoading && (
+                    <Pagination
+                        currentPage={safePage}
+                        totalItems={articles.length}
+                        pageSize={ARTICLES_PAGE_SIZE}
+                        onPageChange={setCurrentPage}
+                        itemLabel="artículos"
+                    />
+                )}
             </div>
             
             {/* Modales */}

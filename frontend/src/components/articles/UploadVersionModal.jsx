@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { Download, Info } from 'lucide-react';
 import { uploadArticleVersion, downloadCopyrightTemplate, getDeadlines } from '../../api/articleApi';
+import LoadingButton from '../ui/LoadingButton';
 
 const VERSION_OPTIONS = [
     { value: 'INICIAL', label: 'Propuesta inicial (PDF)' },
@@ -94,8 +96,11 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                         <p className="text-xs text-gray-500 mt-0.5">Artículo: <span className="font-medium text-gray-700">{article.title}</span></p>
                     </div>
                     <button
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
+                        type="button"
+                        onClick={() => !submitting && onClose()}
+                        disabled={submitting}
+                        aria-label="Cerrar modal"
+                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         ✕
                     </button>
@@ -128,8 +133,9 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                             <label className="mb-1 block font-medium text-gray-700">Tipo de versión</label>
                             <select
                                 value={versionType}
+                                disabled={submitting}
                                 onChange={(e) => setVersionType(e.target.value)}
-                                className="w-full rounded-lg border border-gray-300 p-2.5 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                                className="w-full rounded-lg border border-gray-300 p-2.5 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             >
                                 {VERSION_OPTIONS.map((opt) => (
                                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -146,13 +152,15 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                                 <button
                                     type="button"
                                     onClick={handleDownloadTemplate}
-                                    className="rounded-lg bg-white border border-brand-200 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-100 transition"
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-brand-200 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-100 transition"
                                 >
-                                    📥 Descargar plantilla oficial de Copyright (PDF)
+                                    <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span>Descargar plantilla oficial de Copyright (PDF)</span>
                                 </button>
                             ) : (
-                                <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                                    ℹ️ Aún no hay una plantilla oficial de copyright cargada por la organización.
+                                <p className="flex items-center gap-2 text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                    <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span>Aún no hay una plantilla oficial de copyright cargada por la organización.</span>
                                 </p>
                             )}
                         </div>
@@ -166,9 +174,10 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                         <input
                             type="file"
                             accept="application/pdf"
+                            disabled={submitting}
                             onChange={(e) => setFile(e.target.files[0] || null)}
                             required
-                            className="w-full rounded-lg border border-gray-300 p-2 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-brand-600 hover:file:bg-brand-100"
+                            className="w-full rounded-lg border border-gray-300 p-2 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-brand-600 hover:file:bg-brand-100 disabled:bg-gray-50 disabled:cursor-not-allowed"
                         />
                         <p className="mt-1 text-xs text-gray-400">Solo se permiten archivos en formato PDF (.pdf)</p>
                     </div>
@@ -182,9 +191,10 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                             <input
                                 type="file"
                                 accept="application/pdf"
+                                disabled={submitting}
                                 onChange={(e) => setCopyrightFile(e.target.files[0] || null)}
                                 required
-                                className="w-full rounded-lg border border-amber-300 bg-white p-2 file:mr-3 file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200"
+                                className="w-full rounded-lg border border-amber-300 bg-white p-2 file:mr-3 file:rounded-md file:border-0 file:bg-amber-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200 disabled:bg-gray-50 disabled:cursor-not-allowed"
                             />
                             <p className="mt-1 text-xs text-amber-700">
                                 La conferencia exige la cesión de derechos firmada para autorizar la publicación.
@@ -198,17 +208,20 @@ export default function UploadVersionModal({ isOpen, onClose, article, onSuccess
                             type="button"
                             onClick={onClose}
                             disabled={submitting}
-                            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 transition"
+                            className="h-10 rounded-lg bg-gray-100 px-4 text-sm font-medium text-gray-700 hover:bg-gray-200 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Cancelar
                         </button>
-                        <button
+                        <LoadingButton
                             type="submit"
-                            disabled={submitting}
-                            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-brand-600 transition disabled:opacity-50"
+                            loading={submitting}
+                            loadingText="Subiendo versión..."
+                            variant="primary"
+                            size="md"
+                            className="font-semibold"
                         >
-                            {submitting ? 'Subiendo...' : 'Subir versión'}
-                        </button>
+                            Subir versión
+                        </LoadingButton>
                     </div>
                 </form>
             </div>

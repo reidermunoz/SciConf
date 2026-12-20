@@ -90,22 +90,24 @@ def resolve_request_active_role(request):
     return resolve_active_role(request.user, requested_role=get_requested_role(request))
 
 class IsAdminUser(BasePermission):
-    """Solo el administrador del sistema"""
+    """Solo el administrador del sistema (según el rol activo de la sesión)."""
     def has_permission(self, request, view):
-        return has_role(request.user, ADMIN)
+        return resolve_request_active_role(request) == ACTIVE_ROLE_ADMIN
+
 
 class IsAdminOrCommittee(BasePermission):
-    """Administrador o Miembro del comité científico"""
+    """Administrador o Miembro del comité científico (según el rol activo de la sesión)."""
     def has_permission(self, request, view):
-        return has_role(request.user, ADMIN, *COMMITTEE_ROLES)
+        return resolve_request_active_role(request) in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE)
+
 
 class CanCreateUser(BasePermission):
     """
     Permite crear usuarios:
     - Usuario anónimo: permitido (registro público como Autor).
-    - Usuario autenticado: solo Administrador o Miembro del Comité.
+    - Usuario autenticado: solo Administrador o Miembro del Comité en su rol activo.
     """
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return True
-        return has_role(request.user, ADMIN, *COMMITTEE_ROLES)
+        return resolve_request_active_role(request) in (ACTIVE_ROLE_ADMIN, ACTIVE_ROLE_COMMITTEE)

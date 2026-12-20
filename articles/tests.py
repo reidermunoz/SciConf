@@ -78,6 +78,9 @@ class ArticleListQueryCountTests(APITestCase):
         for review in data[0]['reviews']:
             self.assertNotIn('evaluator', review)
             self.assertIsNone(review['evaluator_name'])
+            self.assertIsNone(review['evaluator_avatar'])
+            self.assertIsNone(review['publication_endorsed_by'])
+            self.assertEqual(review['other_reviews'], [])
 
     def test_committee_sees_evaluator_names_and_all_articles(self):
         self._create_articles(1)
@@ -128,6 +131,159 @@ class ArticleListQueryCountTests(APITestCase):
         self.assertEqual(article.reviews.count(), 0)
         article.refresh_from_db()
         self.assertEqual(article.status, 'POSTULADO')
+
+    def test_committee_unassigned_full_visibility_self_assign_blind_peer_and_author_switch(self):
+        # Usuario multirol (COMMITTEE + AUTHOR) sin artículos asignados inicialmente
+        comm_user = User.objects.create_user(
+            username='comite_sin_asignar',
+            email='comite_sin_asignar@test.com',
+            first_name='Clara',
+            last_name='Comité',
+            password='Password123!',
+        )
+        comm_user.roles.add(self.role_committee, self.role_author)
+
+        active_art = Article.objects.create(
+            title='Artículo Activo Ajeno',
+            abstract='Resumen activo',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+            is_active=True,
+        )
+        inactive_art = Article.objects.create(
+            title='Artículo Deshabilitado',
+            abstract='Resumen deshabilitado',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+            is_active=False,
+        )
+        own_art = Article.objects.create(
+            title='Artículo Propio del Comité',
+            abstract='Resumen propio',
+            thematic_line='Ingeniería de Software',
+            author=comm_user,
+            is_active=True,
+        )
+
+        # Ya hay evaluaciones completadas por 2 jurados en active_art (y comm_user se autoasignará como 3er jurado)
+        r0 = ArticleReview.objects.create(
+            article=active_art,
+            evaluator=self.evaluators[0],
+            originality_score=5,
+            relevance_score=4,
+            technical_quality_score=5,
+            comments='Excelente aporte jurado 0',
+            is_approved=True,
+        )
+        r1 = ArticleReview.objects.create(
+            article=active_art,
+            evaluator=self.evaluators[1],
+            originality_score=4,
+            relevance_score=4,
+            technical_quality_score=4,
+            comments='Buen trabajo jurado 1',
+            is_approved=True,
+            publication_endorsement=True,
+        )
+
+        token = RefreshToken.for_user(comm_user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        # 1. Como COMMITTEE sin artículos asignados: ve todos los activos y no los deshabilitados
+        list_res = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        listed_ids = {a['id'] for a in list_res.data}
+        self.assertEqual(listed_ids, {active_art.id, own_art.id})
+        self.assertNotIn(inactive_art.id, listed_ids)
+
+        # Como no está asignado en active_art, puede ver las evaluaciones registradas
+        active_payload = next(a for a in list_res.data if a['id'] == active_art.id)
+        for rev in active_payload['reviews']:
+            self.assertFalse(rev['is_hidden_until_own_vote'])
+            self.assertIsNotNone(rev['comments'])
+
+        # 2. Puede asignar 3 jurados e incluirse a sí mismo en active_art (sin conflicto y < 3 asignados)
+        assign_res = self.client.post(
+            f'/api/v1/articles/{active_art.id}/assign-evaluators/',
+            {'evaluator_ids': [self.evaluators[0].id, self.evaluators[1].id, comm_user.id]},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(assign_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            set(active_art.reviews.values_list('evaluator_id', flat=True)),
+            {self.evaluators[0].id, self.evaluators[1].id, comm_user.id},
+        )
+
+        # Conflicto de interés: NO puede autoasignarse en su propio artículo
+        conflict_res = self.client.post(
+            f'/api/v1/articles/{own_art.id}/assign-evaluators/',
+            {'evaluator_ids': [self.evaluators[0].id, self.evaluators[1].id, comm_user.id]},
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(conflict_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Estando asignado y SIN enviar su evaluación: no recibe notas, comentarios, veredicto ni other_reviews de pares
+        blind_res = self.client.get(f'/api/v1/articles/{active_art.id}/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(blind_res.status_code, status.HTTP_200_OK)
+        peer_reviews = [r for r in blind_res.data['reviews'] if r['id'] in (r0.id, r1.id)]
+        self.assertEqual(len(peer_reviews), 2)
+        for peer in peer_reviews:
+            self.assertTrue(peer['is_hidden_until_own_vote'])
+            self.assertTrue(peer['has_evaluated'])
+            self.assertIsNone(peer['originality_score'])
+            self.assertIsNone(peer['relevance_score'])
+            self.assertIsNone(peer['technical_quality_score'])
+            self.assertIsNone(peer['comments'])
+            self.assertIsNone(peer['is_approved'])
+            self.assertIsNone(peer['reviewed_at'])
+            self.assertEqual(peer['other_reviews'], [])
+
+        # Cuando envía su propia evaluación, ya puede ver las evaluaciones de sus pares
+        own_rev = ArticleReview.objects.get(article=active_art, evaluator=comm_user)
+        eval_res = self.client.post(
+            f'/api/v1/reviews/{own_rev.id}/submit-evaluation/',
+            {
+                'originality_score': 4,
+                'relevance_score': 5,
+                'technical_quality_score': 4,
+                'comments': 'Evaluación propia completa',
+                'is_approved': True,
+            },
+            format='json',
+            HTTP_X_ACTIVE_ROLE='COMMITTEE',
+        )
+        self.assertEqual(eval_res.status_code, status.HTTP_200_OK)
+        unblind_res = self.client.get(f'/api/v1/articles/{active_art.id}/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(unblind_res.status_code, status.HTTP_200_OK)
+        peer_after = [r for r in unblind_res.data['reviews'] if r['id'] in (r0.id, r1.id)]
+        for peer in peer_after:
+            self.assertFalse(peer['is_hidden_until_own_vote'])
+            self.assertIsNotNone(peer['originality_score'])
+            self.assertIsNotNone(peer['comments'])
+            self.assertTrue(peer['is_approved'])
+
+        # 4. Al cambiar al rol AUTHOR: solo ve sus propios artículos y no recibe identidad de jurados
+        ArticleReview.objects.create(
+            article=own_art,
+            evaluator=self.evaluators[0],
+            originality_score=5,
+            relevance_score=5,
+            technical_quality_score=5,
+            comments='Gran artículo',
+            is_approved=True,
+            publication_endorsement=True,
+        )
+        author_res = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='AUTHOR')
+        self.assertEqual(author_res.status_code, status.HTTP_200_OK)
+        self.assertEqual([a['id'] for a in author_res.data], [own_art.id])
+        for rev in author_res.data[0]['reviews']:
+            self.assertNotIn('evaluator', rev)
+            self.assertIsNone(rev['evaluator_name'])
+            self.assertIsNone(rev['evaluator_avatar'])
+            self.assertIsNone(rev['publication_endorsed_by'])
+            self.assertEqual(rev['other_reviews'], [])
 
     def test_author_create_with_keywords_pdf_coauthors_and_deadline_edit(self):
         import json
@@ -186,16 +342,17 @@ class ArticleListQueryCountTests(APITestCase):
         }, format='multipart')
         self.assertEqual(edit_ok.status_code, status.HTTP_200_OK)
         self.assertEqual(edit_ok.data['title'], 'Artículo Editado')
-        self.assertEqual(len(edit_ok.data['versions']), 1)
+        # Se conserva el historial completo de versiones iniciales (v1 + v2)
+        self.assertEqual(len(edit_ok.data['versions']), 2)
 
-        # Subir otro PDF inicial vía upload-version también debe reemplazar el anterior
+        # Subir otro PDF inicial vía upload-version también conserva el historial (v1 + v2 + v3)
         third_pdf = SimpleUploadedFile('propuesta_v3.pdf', b'%PDF-1.4 third', content_type='application/pdf')
         upload_res = self.client.post(f'/api/v1/articles/{article_id}/upload-version/', {
             'version_type': 'INICIAL',
             'file': third_pdf,
         }, format='multipart')
         self.assertEqual(upload_res.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Article.objects.get(id=article_id).versions.filter(version_type='INICIAL').count(), 1)
+        self.assertEqual(Article.objects.get(id=article_id).versions.filter(version_type='INICIAL').count(), 3)
 
         # Edición fuera del plazo debe bloquearse
         deadline.submissions_deadline = now - timedelta(hours=1)
@@ -1009,13 +1166,11 @@ class DashboardSummaryTests(APITestCase):
         self.assertEqual(res_admin_art.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_admin_art.data), 5)
 
-        # 2. Como COMMITTEE -> ve únicamente los 2 artículos donde es evaluador asignado
+        # 2. Como COMMITTEE -> ve todos los 5 artículos activos de la conferencia,
+        # pero en /reviews/ solo ve los 2 artículos donde es evaluador asignado
         res_comm_art = self.client.get('/api/v1/articles/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
         self.assertEqual(res_comm_art.status_code, status.HTTP_200_OK)
-        self.assertEqual(
-            {a['id'] for a in res_comm_art.data},
-            {self.art_aval_pres.id, self.art_coauthored.id},
-        )
+        self.assertEqual(len(res_comm_art.data), 5)
         res_comm_rev = self.client.get('/api/v1/reviews/', HTTP_X_ACTIVE_ROLE='COMMITTEE')
         self.assertEqual(res_comm_rev.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_comm_rev.data), 2)
@@ -1042,6 +1197,9 @@ class DashboardSummaryTests(APITestCase):
         for art in res_spoof.data:
             for rev in art['reviews']:
                 self.assertIsNone(rev['evaluator_name'])
+                self.assertIsNone(rev['evaluator_avatar'])
+                self.assertIsNone(rev['publication_endorsed_by'])
+                self.assertEqual(rev['other_reviews'], [])
                 self.assertNotIn('evaluator', rev)
 
 
@@ -1559,4 +1717,251 @@ class NotificationSystemTests(APITestCase):
         self.assertEqual(clear_res.data['unread_count'], 0)
         self.assertFalse(Notification.objects.filter(id=n2.id).exists())
         self.assertTrue(Notification.objects.filter(id=n_author.id).exists())
+
+
+class MultiEditionAndDecisionEmailTests(APITestCase):
+    def setUp(self):
+        self.role_admin, _ = Role.objects.get_or_create(name='Administrador del Sistema')
+        self.role_committee, _ = Role.objects.get_or_create(name='Miembro Comité Científico')
+        self.role_author, _ = Role.objects.get_or_create(name='Autor')
+
+        self.admin = User.objects.create_user(
+            username='admin_mc', email='admin_mc@test.com', password='Password123!'
+        )
+        self.admin.roles.add(self.role_admin)
+
+        self.author = User.objects.create_user(
+            username='autor_mc', email='autor_mc@test.com', password='Password123!',
+            first_name='Ana', last_name='Gomez',
+        )
+        self.author.roles.add(self.role_author)
+
+        self.evaluators = []
+        for i in range(3):
+            u = User.objects.create_user(
+                username=f'eval_mc_{i}', email=f'eval_mc_{i}@test.com', password='Password123!'
+            )
+            u.roles.add(self.role_committee)
+            self.evaluators.append(u)
+
+    def test_multi_edition_isolation_and_conference_management(self):
+        from .models import Conference
+
+        self.client.force_authenticate(user=self.admin)
+        list_res = self.client.get('/api/v1/conferences/')
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_res.data), 1)
+        conf_2026_id = list_res.data[0]['id']
+
+        # Crear segunda edición 2027 (sin activar aún)
+        create_res = self.client.post('/api/v1/conferences/', {
+            'name': 'SciConf 2027',
+            'year': 2027,
+            'description': 'Segunda edición',
+            'is_active': False,
+        }, format='json')
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        conf_2027_id = create_res.data['id']
+
+        # Crear artículo en 2026 y otro en 2027 usando X-Conference-Id
+        self.client.force_authenticate(user=self.author)
+        res_a26 = self.client.post('/api/v1/articles/', {
+            'title': 'Paper 2026',
+            'abstract': 'Resumen 2026',
+            'thematic_line': 'Sistemas Inteligentes',
+        }, format='json', HTTP_X_CONFERENCE_ID=str(conf_2026_id))
+        self.assertEqual(res_a26.status_code, status.HTTP_201_CREATED)
+
+        res_a27 = self.client.post('/api/v1/articles/', {
+            'title': 'Paper 2027',
+            'abstract': 'Resumen 2027',
+            'thematic_line': 'Sistemas de software',
+        }, format='json', HTTP_X_CONFERENCE_ID=str(conf_2027_id))
+        self.assertEqual(res_a27.status_code, status.HTTP_201_CREATED)
+
+        # Cada edición solo ve sus propios artículos
+        list_26 = self.client.get('/api/v1/articles/', HTTP_X_CONFERENCE_ID=str(conf_2026_id)).data
+        list_27 = self.client.get('/api/v1/articles/', HTTP_X_CONFERENCE_ID=str(conf_2027_id)).data
+        self.assertEqual([a['title'] for a in list_26], ['Paper 2026'])
+        self.assertEqual([a['title'] for a in list_27], ['Paper 2027'])
+
+        # Dashboard aislado por edición
+        self.client.force_authenticate(user=self.admin)
+        dash_27 = self.client.get('/api/v1/dashboard/summary/', HTTP_X_CONFERENCE_ID=str(conf_2027_id))
+        self.assertEqual(dash_27.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_27.data['conference']['id'], conf_2027_id)
+        self.assertEqual(dash_27.data['kpis']['total_articles'], 1)
+
+        # No se puede eliminar una edición con artículos
+        del_res = self.client.delete(f'/api/v1/conferences/{conf_2027_id}/')
+        self.assertEqual(del_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(Conference.objects.filter(id=conf_2027_id).exists())
+
+    def test_article_decision_emails_and_agenda_in_app_notifications(self):
+        from django.core import mail
+        from .models import Article, ArticleReview, ArticleStatus, Notification
+
+        article = Article.objects.create(
+            title='Artículo Decisiones Email',
+            abstract='Resumen de prueba',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+            status=ArticleStatus.EN_REVISION,
+        )
+        reviews = [
+            ArticleReview.objects.create(article=article, evaluator=ev)
+            for ev in self.evaluators
+        ]
+
+        mail.outbox.clear()
+        # Con solo 2 de 3 evaluaciones aún no debe cambiar a ACEPTADO (se requieren las 3 evaluaciones)
+        for idx in (0, 1):
+            self.client.force_authenticate(user=self.evaluators[idx])
+            res = self.client.post(f'/api/v1/reviews/{reviews[idx].id}/submit-evaluation/', {
+                'originality_score': 5,
+                'relevance_score': 5,
+                'technical_quality_score': 5,
+                'comments': 'Excelente trabajo.',
+                'is_approved': True,
+            }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        article.refresh_from_db()
+        self.assertEqual(article.status, ArticleStatus.EN_REVISION)
+
+        # Al llegar la 3ra evaluación (incluso negativa), 2 >= 2 aprueban -> pasa a ACEPTADO y envía correo
+        self.client.force_authenticate(user=self.evaluators[2])
+        res3 = self.client.post(f'/api/v1/reviews/{reviews[2].id}/submit-evaluation/', {
+            'originality_score': 3,
+            'relevance_score': 3,
+            'technical_quality_score': 3,
+            'comments': 'Tiene aspectos por mejorar.',
+            'is_approved': False,
+        }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(res3.status_code, status.HTTP_200_OK)
+
+        article.refresh_from_db()
+        self.assertEqual(article.status, ArticleStatus.ACEPTADO)
+
+        decision_emails = [m for m in mail.outbox if 'ACEPTADO' in m.subject]
+        self.assertEqual(len(decision_emails), 1)
+        self.assertIn(self.author.email, decision_emails[0].to)
+
+        # Agenda publicada registra notificación In-App AGENDA_PUBLISHED y expone article_abstract
+        article.status = ArticleStatus.CON_AVAL_PRESENTACION
+        article.save(update_fields=['status'])
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(
+            self.client.post('/api/v1/agenda/auto-generate/').status_code,
+            status.HTTP_200_OK,
+        )
+        mail.outbox.clear()
+        pub_res = self.client.post('/api/v1/agenda/publish/')
+        self.assertEqual(pub_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.author,
+                target_role='AUTHOR',
+                type='AGENDA_PUBLISHED',
+                article=article,
+            ).exists()
+        )
+        self.assertGreaterEqual(len(mail.outbox), 1)
+
+        overview = self.client.get('/api/v1/agenda/overview/').data
+        slot_data = overview['sessions'][0]['slots'][0]
+        self.assertEqual(slot_data['article_abstract'], 'Resumen de prueba')
+
+    def test_block_b_expertise_deadlines_history_and_weekday_rules(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import Article, ArticleReview, ArticleStatus, ConferenceDeadline
+
+        # 1. Experticia temática declarada prioriza al jurado en sugerencias
+        self.evaluators[2].expertise_lines = ['Sistemas Inteligentes']
+        self.evaluators[2].save(update_fields=['expertise_lines'])
+
+        art = Article.objects.create(
+            title='IA con Historial',
+            abstract='Abstract',
+            thematic_line='Sistemas Inteligentes',
+            author=self.author,
+        )
+        self.client.force_authenticate(user=self.admin)
+        sugg = self.client.get(f'/api/v1/articles/{art.id}/suggest-evaluators/').data
+        self.assertTrue(sugg['candidates'][0]['has_thematic_expertise'])
+        self.assertEqual(sugg['candidates'][0]['id'], self.evaluators[2].id)
+
+        # 2. Historial de versiones INICIAL se conserva al subir múltiples PDFs
+        self.client.force_authenticate(user=self.author)
+        pdf1 = SimpleUploadedFile('v1.pdf', b'%PDF-1.4 one', content_type='application/pdf')
+        pdf2 = SimpleUploadedFile('v2.pdf', b'%PDF-1.4 two', content_type='application/pdf')
+        self.assertEqual(
+            self.client.post(f'/api/v1/articles/{art.id}/upload-version/', {
+                'version_type': 'INICIAL', 'file': pdf1,
+            }, format='multipart').status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(
+            self.client.post(f'/api/v1/articles/{art.id}/upload-version/', {
+                'version_type': 'INICIAL', 'file': pdf2,
+            }, format='multipart').status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(art.versions.count(), 2)
+
+        # 3. Borrado duro de artículo bloqueado (405) y deshabilitar rechaza reactivación
+        self.assertEqual(
+            self.client.delete(f'/api/v1/articles/{art.id}/').status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.client.force_authenticate(user=self.evaluators[0])
+        self.assertEqual(
+            self.client.post(f'/api/v1/articles/{art.id}/disable/', {'is_active': True}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # 4. Orden cronológico de fechas límite y bloqueo de evaluación tras reviews_deadline
+        now = timezone.now()
+        self.client.force_authenticate(user=self.admin)
+        bad_deadlines = self.client.post('/api/v1/deadlines/', {
+            'submissions_deadline': (now + timedelta(days=5)).isoformat(),
+            'reviews_deadline': (now + timedelta(days=2)).isoformat(),
+            'corrections_deadline': (now + timedelta(days=8)).isoformat(),
+            'final_deadline': (now + timedelta(days=10)).isoformat(),
+        }, format='json')
+        self.assertEqual(bad_deadlines.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ConferenceDeadline.objects.create(
+            conference=art.conference,
+            submissions_deadline=now - timedelta(days=5),
+            reviews_deadline=now - timedelta(hours=1),
+            corrections_deadline=now + timedelta(days=5),
+            final_deadline=now + timedelta(days=10),
+        )
+        rev = ArticleReview.objects.create(article=art, evaluator=self.evaluators[0])
+        self.client.force_authenticate(user=self.evaluators[0])
+        late_eval = self.client.post(f'/api/v1/reviews/{rev.id}/submit-evaluation/', {
+            'originality_score': 4,
+            'relevance_score': 4,
+            'technical_quality_score': 4,
+            'comments': 'Tarde',
+            'is_approved': True,
+        }, format='json', HTTP_X_ACTIVE_ROLE='COMMITTEE')
+        self.assertEqual(late_eval.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Agenda rechaza fechas en fin de semana (sábado 2026-12-12)
+        self.client.force_authenticate(user=self.admin)
+        weekend_cfg = self.client.post('/api/v1/agenda/config/', {
+            'start_date': '2026-12-12',
+            'end_date': '2026-12-13',
+            'daily_start_time': '08:00',
+            'daily_end_time': '18:00',
+            'lunch_start_time': '12:00',
+            'lunch_end_time': '14:00',
+            'presentation_duration_minutes': 45,
+        }, format='json')
+        self.assertEqual(weekend_cfg.status_code, status.HTTP_400_BAD_REQUEST)
+
 

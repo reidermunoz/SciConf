@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const baseURL = `http://${window.location.hostname}:8000/api/v1/`;
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+const baseURL = rawApiUrl
+    ? `${rawApiUrl.replace(/\/+$/, '')}/`
+    : `http://${window.location.hostname}:8000/api/v1/`;
 
 const client = axios.create({
     baseURL,
@@ -34,6 +37,10 @@ client.interceptors.request.use(
                 if (activeRole) {
                     config.headers['X-Active-Role'] = ROLE_HEADER_MAP[activeRole] || activeRole;
                 }
+            }
+            const activeConferenceId = localStorage.getItem('active_conference_id');
+            if (activeConferenceId) {
+                config.headers['X-Conference-Id'] = activeConferenceId;
             }
         } catch {
             // Ignorar si localStorage no contiene un JSON válido
