@@ -22,22 +22,22 @@ Asegúrate de contar con lo siguiente instalado en tu equipo:
 SciConf/
 ├── crud/                                  # Configuración principal de Django (settings, urls, wsgi, asgi)
 ├── users/                                 # App Django: usuarios, multi-rol, JWT, CAPTCHA y recuperación con PIN
-│   ├── migrations/                        # Historial de migraciones (hasta 0006_user_avatar)
+│   ├── migrations/                        # Historial de migraciones (hasta 0007_user_expertise_lines)
 │   ├── authentication.py                  # Autenticación JWT personalizada (tolerancia ante usuarios/tokens)
-│   ├── models.py                          # Modelos: User (con M2M roles y avatar), Role, PasswordResetCode
+│   ├── models.py                          # Modelos: User (con M2M roles, avatar y expertise_lines), Role, PasswordResetCode
 │   ├── permissions.py                     # Clases de permisos DRF y jerarquía de roles
 │   ├── serializers.py                     # Serializadores DRF, resolución de URL de avatar y blindaje de roles
 │   ├── tests.py                           # Pruebas automatizadas de usuarios, perfiles, roles y JWT
 │   ├── urls.py                            # Rutas de login, refresh token, captcha, reset, users y roles
 │   └── views.py                           # Controladores de login, captcha, usuarios, roles y recuperación
-├── articles/                              # App Django: artículos, versiones PDF, revisiones, agenda y dashboard
-│   ├── migrations/                        # Migraciones del módulo editorial y de agenda
-│   ├── models.py                          # Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline, ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot
+├── articles/                              # App Django: conferencias, artículos, versiones PDF, revisiones, notificaciones, agenda y dashboard
+│   ├── migrations/                        # Migraciones del módulo editorial, notificaciones, agenda y multi-conferencia (hasta 0009)
+│   ├── models.py                          # Conference, Article, ArticleCoAuthor, ArticleVersion, ArticleReview, ConferenceDeadline, ConferenceScheduleConfig, Room, AgendaSession, AgendaSlot, Notification
 │   ├── permissions.py                     # Permisos por rol para artículos, comité y administración
 │   ├── serializers.py                     # Serializadores con control de evaluación ciega y avatares
-│   ├── services.py                        # Lógica de negocio: asignación de jurados, avales, auto-agenda, correos y métricas del Dashboard
-│   ├── tests.py                           # Pruebas automatizadas de artículos, revisión ciega, agenda y dashboard
-│   ├── urls.py                            # Rutas de artículos, revisiones, deadlines, agenda y dashboard/summary
+│   ├── services.py                        # Lógica de negocio: asignación de jurados, avales, recordatorios, notificaciones, auto-agenda, correos y métricas del Dashboard
+│   ├── tests.py                           # Pruebas automatizadas de artículos, revisión ciega, recordatorios, notificaciones, agenda y dashboard
+│   ├── urls.py                            # Rutas de conferencias, artículos, revisiones, deadlines, notificaciones, agenda y dashboard/summary
 │   └── views.py                           # ViewSets y vistas de negocio
 ├── media/                                 # Archivos PDF subidos (versiones, copyright y plantillas)
 ├── frontend/                              # Frontend en React 19 + Vite + TailwindCSS v4
@@ -45,34 +45,41 @@ SciConf/
 │   ├── src/
 │   │   ├── api/                           # Cliente Axios centralizado con auto-refresh JWT
 │   │   │   ├── agendaApi.js               # Endpoints de configuración, salas, sesiones, ponencias y publicación
-│   │   │   ├── articleApi.js              # Endpoints de artículos, versiones PDF, evaluadores, revisiones y plazos
-│   │   │   ├── client.js                  # Instancia Axios e interceptores de petición y renovación 401
+│   │   │   ├── articleApi.js              # Endpoints de conferencias, artículos, versiones PDF, evaluadores, revisiones, recordatorios y plazos
+│   │   │   ├── client.js                  # Instancia Axios e interceptores (JWT, X-Active-Role, X-Conference-Id y refresh 401)
 │   │   │   ├── dashboardApi.js            # Endpoint de métricas filtradas por rol activo
+│   │   │   ├── notificationApi.js         # Endpoints de notificaciones internas (In-App)
 │   │   │   └── userApi.js                 # Endpoints de autenticación, usuarios, roles, CAPTCHA y recuperación
-│   │   ├── assets/                        # Recursos gráficos y plantilla oficial de copyright (SciConfLogo.png, Plantilla-oficial-copyright-SciConf.pdf)
+│   │   ├── assets/                        # Recursos gráficos, diagramas y plantilla oficial de copyright
 │   │   ├── components/
 │   │   │   ├── agenda/                    # ScheduleConfigModal, SessionModal, SlotModal
-│   │   │   ├── articles/                  # ArticleModal, ArticleDetailModal, AssignEvaluatorsModal, DeadlinesConfigModal, DisableArticleModal, ReviewModal, UploadVersionModal
+│   │   │   ├── articles/                  # ArticleModal, ArticleDetailModal, AssignEvaluatorsModal, DeadlinesConfigModal, DisableArticleModal, ReminderEvaluatorsModal, ReviewModal, UploadVersionModal
 │   │   │   ├── common/                    # ConfirmActionModal, PasswordInput
-│   │   │   ├── layout/                    # AppLayout, AuthLayout, Header, SciConfBrand, Sidebar, icons
-│   │   │   ├── ui/                        # Skeletons, UserAvatar
-│   │   │   └── users/                     # UserCreateForm, UsersList
+│   │   │   ├── layout/                    # AppLayout, AuthLayout, ConferenceModal, Header, NotificationBell, SciConfBrand, Sidebar, icons
+│   │   │   ├── ui/                        # LoadingButton, Pagination, PickerInput, Skeletons, Tooltip, UserAvatar
+│   │   │   └── users/                     # CreateUserModal, UsersList
+│   │   ├── constants/                     # Constantes compartidas (roles.js)
 │   │   ├── hooks/                         # Hook reactivo de autenticación, multi-rol y permisos (useAuth.js)
 │   │   ├── pages/
 │   │   │   ├── agenda/                    # Agenda.jsx (programación por salas y franjas horarias)
-│   │   │   ├── articles/                  # Articles.jsx (gestión y filtros) y Versions.jsx (versiones y revisiones)
+│   │   │   ├── articles/                  # Articles.jsx (gestión y filtros) y Versions.jsx (versiones, revisiones y recordatorios)
 │   │   │   ├── auth/                      # LoginForm.jsx, RegisterForm.jsx, ForgotPassword.jsx
-│   │   │   ├── users/                     # Users.jsx, CreateUser.jsx, Profile.jsx (datos y foto de perfil)
+│   │   │   ├── users/                     # Users.jsx, Profile.jsx (datos y foto de perfil)
 │   │   │   └── Home.jsx                   # Dashboard analítico diferenciado por rol (ApexCharts)
 │   │   ├── routes/                        # Rutas públicas y protegidas (RoutesProjects.jsx)
 │   │   └── schemas/                       # Esquemas de validación con Zod (userSchema.js)
+│   ├── .env.example                       # Plantilla de variables de entorno del frontend
+│   └── vercel.json                        # Rewrites SPA para despliegue en Vercel
 ├── tests_selenium/                        # Pruebas E2E automatizadas con Selenium 4
 │   └── test_e2e_sciconf.py                # Suite de pruebas E2E
 ├── arquitectura-capas-actualizada.drawio  # Diagrama de arquitectura en capas
 ├── modelo-despliegue-actualizado.drawio   # Diagrama de modelo de despliegue
 ├── evidencia_pruebas_e2e.txt              # Registro de evidencia de ejecución E2E
+├── evidencia_pruebas_unitarias_hu31.txt   # Registro de evidencia de pruebas unitarias HU-31
+├── build.sh                               # Script de build para despliegue en Render
+├── render.yaml                            # Configuración de servicio web en Render
 ├── manage.py                              # CLI de gestión de Django
-├── requirements.txt                       # Dependencias de Python
+├── requirements.txt                       # Dependencias de Python (ejecución y despliegue)
 ├── .env.example                           # Plantilla de variables de entorno del backend
 └── .env                                   # Variables de entorno locales (NO subir a Git)
 ```
@@ -139,14 +146,22 @@ Edita el archivo `.env` con las credenciales de tu base de datos y la configurac
 # Configuración de Django
 SECRET_KEY=clave-secreta-de-django
 DEBUG=True
-ALLOWED_HOSTS=127.0.0.1,localhost,*
+ALLOWED_HOSTS=127.0.0.1,localhost
+
+# Orígenes permitidos (frontend local o URL de Vercel en producción)
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
+CSRF_TRUSTED_ORIGINS=http://localhost:5173,http://localhost:5174
 
 # Base de datos (PostgreSQL / Supabase)
+# Puedes usar variables DB_* o descomentar DATABASE_URL
+# DATABASE_URL=postgresql://postgres.tu_identificador:tu_password@aws-0-us-east-1.pooler.supabase.com:6543/postgres
 DB_NAME=postgres
 DB_USER=postgres.xxxxxxxxxxxxxxxxxxxx
 DB_PASSWORD=tu_password_de_base_de_datos
 DB_HOST=aws-0-us-east-1.pooler.supabase.com
 DB_PORT=6543
+DB_SSLMODE=require
+# DB_CONN_MAX_AGE=0
 
 # Configuración de Correo Electrónico (SMTP - Remitente del Sistema)
 EMAIL_HOST=smtp.gmail.com
@@ -158,6 +173,9 @@ DEFAULT_FROM_EMAIL=SciConf <correo_general_del_proyecto@gmail.com>
 
 # (Opcional) Imprimir correos en terminal en desarrollo en vez de enviarlos por SMTP:
 # EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+
+# Servir archivos MEDIA en despliegues simples (ej. Render sin S3/Supabase Storage)
+SERVE_MEDIA=True
 
 # Modo pruebas: omitir validación de CAPTCHA en login (solo funciona si DEBUG=True)
 BYPASS_CAPTCHA=False
@@ -211,7 +229,7 @@ cd frontend
 ```bash
 npm install
 ```
-*(Opcional)* Copia `frontend/.env.example` a `frontend/.env` si deseas controlar `VITE_BYPASS_CAPTCHA`.
+*(Opcional)* Copia `frontend/.env.example` a `frontend/.env` si deseas configurar `VITE_API_URL` (por defecto apunta a `http://<hostname>:8000/api/v1/`) o `VITE_BYPASS_CAPTCHA`.
 
 #### C. Iniciar el servidor de desarrollo
 ```bash
@@ -289,6 +307,19 @@ Un usuario puede tener **uno o varios roles asignados** simultáneamente (`User.
   - Publicación oficial (`PUBLICADA`) con envío automático de correos de notificación a autores y coautores (y alertas si se modifica un bloque ya publicado).
   - Los autores visualizan la agenda publicada con insignia destacada `⭐ Mi Ponencia` en sus participaciones.
 
+### 7. 🌐 Multi-Edición de Conferencias, Notificaciones In-App y Recordatorios (HU-31)
+- **Soporte multi-conferencia (`Conference`, `ConferenceModal.jsx`):** Creación, edición, activación y selección de ediciones desde la barra superior (enviando la cabecera `X-Conference-Id` desde `client.js`).
+- **Notificaciones internas (`NotificationBell.jsx`, `NotificationViewSet`):** Panel en tiempo real por usuario y rol activo con conteo de no leídas, marcado individual o masivo y eliminación/limpieza.
+- **Recordatorios a evaluadores (`ReminderEvaluatorsModal.jsx` — HU-31):** Vista previa de jurados con evaluaciones pendientes y envío selectivo de recordatorios por correo y notificación interna (exclusivo de **Administrador**, antes de la fecha límite de revisión).
+- **Líneas de experiencia y componentes UI estandarizados:** Registro de líneas de experiencia de jurados (`User.expertise_lines`), modal de creación de usuarios (`CreateUserModal.jsx`) y componentes reutilizables (`LoadingButton.jsx`, `PickerInput.jsx`, `Pagination.jsx`, `Tooltip.jsx`).
+
+---
+
+## ☁️ Despliegue (Render + Vercel)
+
+- **Backend (Render):** Incluye `render.yaml` y `build.sh` (`pip install -r requirements.txt`, `collectstatic --no-input` y `migrate`), ejecutando `gunicorn crud.wsgi:application --bind 0.0.0.0:$PORT` con `whitenoise` para archivos estáticos. Configura en Render `SECRET_KEY`, `DEBUG=False`, `DB_SSLMODE=require`, credenciales `DB_*` o `DATABASE_URL`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, variables SMTP y `SERVE_MEDIA=True`.
+- **Frontend (Vercel):** Incluye `frontend/vercel.json` con rewrite SPA hacia `/index.html`. Configura en Vercel `VITE_API_URL` apuntando a `https://<tu-servicio>.onrender.com/api/v1/` y `VITE_BYPASS_CAPTCHA=false`.
+
 ---
 
 ## 🧪 Ejecución de pruebas automatizadas
@@ -309,8 +340,10 @@ El proyecto cuenta con pruebas automatizadas de navegador en `tests_selenium/tes
 ### Paso 1: Instalar dependencias y aplicar migraciones
 ```powershell
 pip install -r requirements.txt
+pip install selenium
 .\venv\Scripts\python.exe manage.py migrate
 ```
+*(Se mantiene `selenium` fuera de `requirements.txt` para no sobrecargar el despliegue en producción.)*
 
 ### Paso 2: Habilitar el bypass de CAPTCHA en pruebas locales
 1. En `.env` (raíz):
@@ -381,6 +414,10 @@ La API REST del backend responde bajo el prefijo `/api/v1/`:
 | **Evaluadores** | `/api/v1/articles/{id}/suggest-evaluators/` | `GET` | Lista candidatos del comité con carga (`X/3`), afinidad y conflictos | Comité / Admin |
 | **Evaluadores** | `/api/v1/articles/{id}/assign-evaluators/` | `POST` | Asigna 3 evaluadores (manual o aleatoria) | Comité / Admin |
 | **Evaluadores** | `/api/v1/articles/assign-all-evaluators/` | `POST` | Asignación masiva de 3 jurados a artículos postulados | Comité / Admin |
+| **Conferencias** | `/api/v1/conferences/` | `GET`, `POST`, `PATCH`, `DELETE` | Lista y gestiona ediciones de conferencia (`/{id}/activate/` para activar) | Autenticado / Comité-Admin (`DELETE` solo Admin) |
+| **Notificaciones** | `/api/v1/notifications/` | `GET`, `DELETE` | Notificaciones In-App por rol activo (`/{id}/read/`, `/mark-all-read/`, `/clear/`) | Autenticado |
+| **Recordatorios** | `/api/v1/reviews/pending-reminders/` | `GET` | Vista previa de jurados con evaluaciones pendientes (HU-31) | Admin |
+| **Recordatorios** | `/api/v1/reviews/send-reminders/` | `POST` | Envía recordatorios por correo y notificación In-App (HU-31) | Admin |
 | **Revisiones** | `/api/v1/reviews/` | `GET` | Consulta revisiones asignadas (o todas con `?all=true` para Admin) | Comité / Admin |
 | **Evaluar** | `/api/v1/reviews/{id}/submit-evaluation/` | `POST`, `PATCH` | Registra rúbrica (1–5), comentarios y veredicto definitivo | Jurado asignado / Admin |
 | **Avales** | `/api/v1/reviews/{id}/endorse-presentation/` | `POST` | Emite decisión sobre aval de presentación | Jurado asignado / Admin |
