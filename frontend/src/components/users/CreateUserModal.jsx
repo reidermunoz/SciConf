@@ -90,10 +90,11 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }) {
 
     if (!isOpen) return null;
 
-    const assignableRoles =
-        isAdmin || isCommittee
-            ? roles.filter((role) => role.name !== ROLES.ADMIN)
-            : [];
+    const assignableRoles = isAdmin
+        ? roles
+        : isCommittee
+        ? roles.filter((role) => role.name !== ROLES.ADMIN)
+        : [];
 
     const toggleRole = (roleId) => {
         if (isSubmitting) return;

@@ -120,10 +120,6 @@ class UserSerializer(serializers.ModelSerializer):
         is_committee = active_role == ACTIVE_ROLE_COMMITTEE
 
         if is_admin:
-            if any(role.name == ADMIN for role in roles) and _has_other_admin():
-                raise serializers.ValidationError({
-                    'roles': 'Solo puede existir un Administrador del Sistema.'
-                })
             chosen_roles = roles
         elif is_committee:
             if any(role.name == ADMIN for role in roles):
@@ -156,10 +152,6 @@ class UserSerializer(serializers.ModelSerializer):
         if roles is not None:
             wants_admin = any(role.name == ADMIN for role in roles)
             currently_admin = instance.roles.filter(name=ADMIN).exists()
-            if wants_admin and _has_other_admin(exclude_user_id=instance.id):
-                raise serializers.ValidationError({
-                    'roles': 'Solo puede existir un Administrador del Sistema.'
-                })
             if currently_admin and not wants_admin and not _has_other_admin(exclude_user_id=instance.id):
                 raise serializers.ValidationError({
                     'roles': 'Debe permanecer al menos un Administrador del Sistema.'

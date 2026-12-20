@@ -315,11 +315,6 @@ class UserViewSet(viewsets.ModelViewSet):
                         {'error': 'El Comité Científico solo puede asignar roles de Autor o Miembro Comité Científico.'},
                         status=status.HTTP_403_FORBIDDEN
                     )
-                if wants_admin and User.objects.filter(roles__name=ADMIN).exclude(id=instance.id).exists():
-                    return Response(
-                        {'error': 'Solo puede existir un Administrador del Sistema.'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
                 if (
                     has_role(instance, ADMIN)
                     and not wants_admin

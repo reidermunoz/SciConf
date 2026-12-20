@@ -91,32 +91,20 @@ class UserUpdateTests(APITestCase):
         self.author.refresh_from_db()
         self.assertEqual(list(self.author.roles.all()), [self.role_author])
 
-    def test_admin_can_assign_multiple_roles_but_not_second_admin(self):
+    def test_admin_can_assign_multiple_roles_including_admin(self):
         self.client.force_authenticate(user=self.admin)
         url = f'/api/v1/users/{self.author.id}/'
+        payload = {
+            'roles': [self.role_author.id, self.role_committee.id, self.role_admin.id]
+        }
+        response = self.client.patch(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-        # Puede asignar Autor + Comité al mismo usuario
-        ok_res = self.client.patch(
-            url,
-            {'roles': [self.role_author.id, self.role_committee.id]},
-            format='json',
-        )
-        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
         self.author.refresh_from_db()
         self.assertCountEqual(
             list(self.author.roles.all()),
-            [self.role_author, self.role_committee],
+            [self.role_author, self.role_committee, self.role_admin],
         )
-
-        # No puede asignar el rol Administrador a un segundo usuario (solo un Admin en el sistema)
-        bad_res = self.client.patch(
-            url,
-            {'roles': [self.role_author.id, self.role_committee.id, self.role_admin.id]},
-            format='json',
-        )
-        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.author.refresh_from_db()
-        self.assertNotIn(self.role_admin, list(self.author.roles.all()))
 
     def test_role_viewset_requires_auth_and_admin_for_writes(self):
         # Anónimo no puede consultar ni modificar roles

@@ -84,18 +84,14 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             targetUser?.roles_detail?.some((r) => r.name === ROLES.ADMIN) ||
             (adminRoleId && (targetUser?.roles || []).includes(adminRoleId))
         );
-    const hasExistingAdmin = users.some((u) => isTargetAdmin(u));
+    const adminUsersCount = users.filter((u) => isTargetAdmin(u)).length;
+    const isSoleAdmin = (targetUser) => isTargetAdmin(targetUser) && adminUsersCount <= 1;
     const canModifyTarget = (targetUser) =>
         isAdmin || (canManageUsers && !isTargetAdmin(targetUser));
-    const getAssignableRolesForTarget = (targetUser) => {
-        if (!isAdmin && !isCommittee) return [];
-        // Solo puede existir un Administrador del Sistema:
-        // nunca permitir asignar el rol Admin a otro usuario cuando ya existe un Admin.
-        const targetAlreadyAdmin = isTargetAdmin(targetUser);
-        if (isAdmin && (targetAlreadyAdmin || !hasExistingAdmin)) {
-            return roles;
-        }
-        return roles.filter((r) => r.name !== ROLES.ADMIN);
+    const getAssignableRolesForTarget = () => {
+        if (isAdmin) return roles;
+        if (isCommittee) return roles.filter((r) => r.name !== ROLES.ADMIN);
+        return [];
     };
 
     const [saving, setSaving] = useState(false);
@@ -290,15 +286,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
             toast.error("No tienes permiso para modificar los roles de un Administrador.");
             return;
         }
-        if (roleId === adminRoleId) {
-            if (isTargetAdmin(targetUser)) {
-                toast.error("El único Administrador del Sistema no puede quitarse su propio rol de administrador.");
-                return;
-            }
-            if (hasExistingAdmin) {
-                toast.error("Solo puede existir un Administrador del Sistema.");
-                return;
-            }
+        if (roleId === adminRoleId && isSoleAdmin(targetUser)) {
+            toast.error("Debe permanecer al menos un Administrador del Sistema.");
+            return;
         }
         const currentRoleIds = targetUser.roles || [];
         const nextRoleIds = currentRoleIds.includes(roleId)
@@ -342,15 +332,9 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
     };
 
     const handleToggleEditRole = (roleId) => {
-        if (roleId === adminRoleId) {
-            if (editingUser && isTargetAdmin(editingUser)) {
-                toast.error("El único Administrador del Sistema no puede perder su rol de administrador.");
-                return;
-            }
-            if (hasExistingAdmin) {
-                toast.error("Solo puede existir un Administrador del Sistema.");
-                return;
-            }
+        if (roleId === adminRoleId && editingUser && isSoleAdmin(editingUser)) {
+            toast.error("Debe permanecer al menos un Administrador del Sistema.");
+            return;
         }
         setEditForm((prev) => ({
             ...prev,
@@ -573,7 +557,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                                                 <div className="flex flex-col gap-1">
                                                                     {getAssignableRolesForTarget(u).map((r) => {
                                                                         const checked = (u.roles || []).includes(r.id);
-                                                                        const isLockedAdminRole = r.id === adminRoleId && isTargetAdmin(u);
+                                                                        const isLockedAdminRole = r.id === adminRoleId && isSoleAdmin(u);
                                                                         return (
                                                                             <label
                                                                                 key={r.id}
@@ -864,7 +848,7 @@ export default function UserList({ refreshTrigger, onLoadingChange }) {
                                     <div className="flex flex-col gap-2 rounded-lg border border-gray-300 p-3">
                                         {getAssignableRolesForTarget(editingUser).map((r) => {
                                             const checked = editForm.roles.includes(r.id);
-                                            const isLockedAdminRole = r.id === adminRoleId && isTargetAdmin(editingUser);
+                                            const isLockedAdminRole = r.id === adminRoleId && isSoleAdmin(editingUser);
                                             return (
                                                 <label
                                                     key={r.id}
