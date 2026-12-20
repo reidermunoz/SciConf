@@ -320,3 +320,50 @@ class UserUpdateTests(APITestCase):
         response = self.client.post(url, {'refresh': str(refresh)}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('access', response.data)
+
+    def test_hardened_captcha_is_one_time_use_and_not_contiguous_plaintext(self):
+        from django.core.signing import TimestampSigner
+        from django.test import override_settings
+
+        cap_res = self.client.get('/api/v1/captcha/')
+        self.assertEqual(cap_res.status_code, status.HTTP_200_OK)
+        captcha_key = cap_res.data['captcha_key']
+        captcha_svg = cap_res.data['captcha_svg']
+
+        signer = TimestampSigner(salt='sciconf-captcha')
+        unsigned = signer.unsign(captcha_key, max_age=300)
+        code, _nonce = unsigned.split(':', 1)
+
+        # El SVG no debe contener el código completo en un único nodo <text> contiguo
+        self.assertNotIn(f'>{code}<', captcha_svg)
+
+        with override_settings(DEBUG=False, BYPASS_CAPTCHA=False):
+            # Primer uso válido -> 200 OK (insensible a mayúsculas en correo)
+            first_login = self.client.post('/api/v1/login/', {
+                'email': 'AUTOR1@test.com',
+                'password': 'Password123!',
+                'captcha_key': captcha_key,
+                'captcha_input': code.lower(),
+            }, format='json')
+            self.assertEqual(first_login.status_code, status.HTTP_200_OK)
+            self.assertIn('access', first_login.data)
+
+            # Reutilizar exactamente el mismo CAPTCHA (replay) -> 400 Bad Request
+            replay_login = self.client.post('/api/v1/login/', {
+                'email': 'autor1@test.com',
+                'password': 'Password123!',
+                'captcha_key': captcha_key,
+                'captcha_input': code,
+            }, format='json')
+            self.assertEqual(replay_login.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_password_validators_reject_weak_passwords(self):
+        weak_res = self.client.post('/api/v1/users/', {
+            'username': 'weak_user_1',
+            'email': 'weak_user_1@test.com',
+            'password': '12345678',
+            'first_name': 'Weak',
+            'last_name': 'Pass',
+        }, format='json')
+        self.assertEqual(weak_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('password', weak_res.data)

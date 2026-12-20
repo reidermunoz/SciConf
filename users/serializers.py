@@ -1,3 +1,5 @@
+from django.contrib.auth.password_validation import validate_password as django_validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from .models import User, Role
 from .permissions import (
@@ -78,8 +80,13 @@ class UserSerializer(serializers.ModelSerializer):
         return data
 
     def validate_password(self, value):
-        if value and len(value) < 8:
-            raise serializers.ValidationError('La contraseña debe tener mínimo 8 caracteres.')
+        if value:
+            if len(value) < 8:
+                raise serializers.ValidationError('La contraseña debe tener mínimo 8 caracteres.')
+            try:
+                django_validate_password(value, user=self.instance)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError(list(exc.messages))
         return value
 
     def validate_expertise_lines(self, value):

@@ -240,6 +240,8 @@ if not DEBUG:
 SERVE_MEDIA = os.getenv('SERVE_MEDIA', 'True') == 'True'
 
 
+_IS_TESTING = 'test' in sys.argv
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'users.authentication.RoleAwareJWTAuthentication',
@@ -247,6 +249,11 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.AllowAny',  # Por defecto libre; cada view define sus permisos
     ),
+    'DEFAULT_THROTTLE_RATES': {
+        'login': '1000/min' if _IS_TESTING else '15/min',
+        'captcha': '1000/min' if _IS_TESTING else '30/min',
+        'password_reset': '1000/min' if _IS_TESTING else '10/min',
+    },
 }
 
 SIMPLE_JWT = {

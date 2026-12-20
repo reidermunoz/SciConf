@@ -2,18 +2,12 @@ import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { loginUser, getCaptcha } from "../../api/userApi";
 import { updateAuthUser } from "../../hooks/useAuth";
+import { ROLE_DESCRIPTIONS } from "../../constants/roles";
 import PasswordInput from "../../components/common/PasswordInput";
 import AuthLayout from "../../components/layout/AuthLayout";
 import Tooltip from "../../components/ui/Tooltip";
 import UserAvatar from "../../components/ui/UserAvatar";
 import LoadingButton from "../../components/ui/LoadingButton";
-
-const ROLE_DESCRIPTIONS = {
-    "Administrador del Sistema": "Gestión completa de usuarios, roles, artículos y configuración.",
-    "Miembro Comité Científico": "Evaluación de artículos, emisión de avales y gestión de usuarios.",
-    "Miembro del Comité Científico": "Evaluación de artículos, emisión de avales y gestión de usuarios.",
-    "Autor": "Postulación de artículos, subida de versiones y seguimiento.",
-};
 
 const bypassCaptcha = import.meta.env.VITE_BYPASS_CAPTCHA === "true";
 
@@ -244,6 +238,7 @@ export default function LoginForm() {
                                 onChange={handleChange}
                                 required
                                 maxLength={5}
+                                autoComplete="off"
                                 autoCapitalize="characters"
                                 autoCorrect="off"
                                 spellCheck="false"

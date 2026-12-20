@@ -1,11 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { ROLES } from "../constants/roles";
 
-export const ROLES = {
-    ADMIN: "Administrador del Sistema",
-    COMMITTEE: "Miembro Comité Científico",
-    AUTHOR: "Autor",
-};
+export { ROLES };
 
 export const updateAuthUser = (newUser) => {
     localStorage.setItem("user", JSON.stringify(newUser));

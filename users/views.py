@@ -1,12 +1,17 @@
-import random
+import hmac
+import secrets
 import threading
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password as django_validate_password
+from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
 from django.db import models
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -85,36 +90,95 @@ def _send_account_created_email(user, created_by_staff=False):
 
 class CaptchaView(APIView):
     """
-    Genera un reto CAPTCHA visual en formato SVG firmado criptográficamente.
-    Válido por 5 minutos.
+    Genera un reto CAPTCHA visual endurecido en formato SVG:
+    - Código criptográficamente aleatorio (secrets) + nonce de un solo uso (anti-replay en caché).
+    - Caracteres renderizados individualmente con rotación, desplazamiento, color y orden DOM mezclado
+      para dificultar lectura por bots manteniendo legibilidad humana.
+    - Válido por 5 minutos y consumido en el primer intento.
     """
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'captcha'
+
     def get(self, request):
-        # Caracteres alfanuméricos legibles (sin 0/O ni 1/I para evitar confusiones)
         chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-        code = ''.join(random.choices(chars, k=5))
-        # Firma el código con TimestampSigner
+        code = ''.join(secrets.choice(chars) for _ in range(5))
+        nonce = secrets.token_urlsafe(12)
         signer = TimestampSigner(salt='sciconf-captcha')
-        captcha_key = signer.sign(code)
-        # Genera el SVG visual con ruido y rotación
+        captcha_key = signer.sign(f'{code}:{nonce}')
+
+        # Paleta oscura legible y ruido visual sutil
+        ink_palette = ['#0f172a', '#1e3a8a', '#0f766e', '#312e81', '#1e293b']
+        noise_palette = ['#94a3b8', '#cbd5e1', '#64748b']
+
+        # Curvas distractoras de fondo
+        curves = []
+        for _ in range(3):
+            x1 = secrets.randbelow(20) + 4
+            y1 = secrets.randbelow(36) + 5
+            cx = secrets.randbelow(100) + 30
+            cy = secrets.randbelow(42) + 2
+            x2 = secrets.randbelow(20) + 140
+            y2 = secrets.randbelow(36) + 5
+            stroke = secrets.choice(noise_palette)
+            curves.append(
+                f'<path d="M {x1} {y1} Q {cx} {cy} {x2} {y2}" '
+                f'fill="none" stroke="{stroke}" stroke-width="1.3" opacity="0.65"/>'
+            )
+
+        # Puntos de ruido sutiles
+        dots = []
+        for _ in range(18):
+            dx = secrets.randbelow(156) + 2
+            dy = secrets.randbelow(42) + 2
+            r = '1.2' if secrets.randbelow(2) == 0 else '0.9'
+            fill = secrets.choice(noise_palette)
+            dots.append(f'<circle cx="{dx}" cy="{dy}" r="{r}" fill="{fill}" opacity="0.55"/>')
+
+        # Caracteres individuales posicionados visualmente de izq. a der., pero mezclados en el DOM del SVG
+        char_elements = []
+        base_x = 24
+        step_x = 28
+        for idx, ch in enumerate(code):
+            x = base_x + idx * step_x + (secrets.randbelow(7) - 3)
+            y = 30 + (secrets.randbelow(9) - 4)
+            angle = secrets.randbelow(33) - 16  # -16 a +16 grados
+            font_size = 22 + secrets.randbelow(5)  # 22 a 26 px
+            color = secrets.choice(ink_palette)
+            char_elements.append(
+                f'<text x="{x}" y="{y}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" '
+                f'font-size="{font_size}" font-weight="800" fill="{color}" text-anchor="middle" '
+                f'transform="rotate({angle} {x} {y})">{ch}</text>'
+            )
+
+        # Mezclar orden en el XML del SVG (la posición visual sigue siendo x1..x5)
+        shuffled_chars = list(char_elements)
+        for i in range(len(shuffled_chars) - 1, 0, -1):
+            j = secrets.randbelow(i + 1)
+            shuffled_chars[i], shuffled_chars[j] = shuffled_chars[j], shuffled_chars[i]
+
         svg = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="46" viewBox="0 0 160 46">'
-            f'<rect width="100%" height="100%" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>'
-            f'<line x1="10" y1="32" x2="150" y2="14" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4"/>'
-            f'<line x1="20" y1="12" x2="140" y2="36" stroke="#cbd5e1" stroke-width="1.5"/>'
-            f'<text x="50%" y="62%" font-family="monospace" font-size="24" font-weight="bold" '
-            f'fill="#1e293b" text-anchor="middle" letter-spacing="6" transform="rotate(-2 80 23)">{code}</text>'
-            f'</svg>'
+            '<svg xmlns="http://www.w3.org/2000/svg" width="166" height="48" viewBox="0 0 166 48" '
+            'style="user-select:none;-webkit-user-select:none;">'
+            '<rect width="100%" height="100%" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>'
+            + ''.join(dots)
+            + ''.join(curves)
+            + ''.join(shuffled_chars)
+            + '</svg>'
         )
-        return Response({
+        response = Response({
             'captcha_key': captcha_key,
             'captcha_svg': svg,
         }, status=status.HTTP_200_OK)
+        response['Cache-Control'] = 'no-store'
+        return response
 
-# Create your views here.
 
 class LoginView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
+
     def post(self, request):
-        identifier = request.data.get('email') or request.data.get('username')
+        identifier = (request.data.get('email') or request.data.get('username') or '').strip()
         password = request.data.get('password')
         captcha_key = request.data.get('captcha_key')
         captcha_input = (request.data.get('captcha_input') or '').strip().upper()
@@ -132,11 +196,24 @@ class LoginView(APIView):
                     {'error': 'Por favor ingresa el código CAPTCHA de seguridad.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            # 2. Validación criptográfica y de expiración (5 minutos)
+            # 2. Validación criptográfica, expiración (5 min) y un solo uso (anti-replay)
             signer = TimestampSigner(salt='sciconf-captcha')
             try:
-                expected_code = signer.unsign(captcha_key, max_age=300)
-                if captcha_input != expected_code.upper():
+                unsigned_payload = signer.unsign(captcha_key, max_age=300)
+                if ':' in unsigned_payload:
+                    expected_code, nonce = unsigned_payload.split(':', 1)
+                else:
+                    expected_code, nonce = unsigned_payload, captcha_key
+
+                # Consumir el reto en el primer intento (evita fuerza bruta o reutilización)
+                used_cache_key = f'sciconf_captcha_used:{nonce}'
+                if not cache.add(used_cache_key, True, timeout=300):
+                    return Response(
+                        {'error': 'Este código CAPTCHA ya fue utilizado. Por favor recárgalo.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                if not hmac.compare_digest(captcha_input, expected_code.upper()):
                     return Response(
                         {'error': 'El código CAPTCHA es incorrecto. Inténtalo nuevamente.'},
                         status=status.HTTP_400_BAD_REQUEST
@@ -151,8 +228,11 @@ class LoginView(APIView):
                     {'error': 'El código CAPTCHA es inválido.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-        # 3. Busca por correo o por username
-        user = User.objects.filter(email=identifier).first() or User.objects.filter(username=identifier).first()
+        # 3. Busca por correo (insensible a mayúsculas) o por username
+        user = (
+            User.objects.filter(email__iexact=identifier).first()
+            or User.objects.filter(username=identifier).first()
+        )
         if user and user.check_password(password):
             if not user.is_active:
                 return Response(
@@ -397,16 +477,19 @@ class RoleViewSet(viewsets.ModelViewSet):
 
 class RequestPasswordResetView(APIView):
     """Paso 1: Recibe el correo genera un pin de 6 digitos y lo envia por email real"""
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password_reset'
+
     def post(self, request):
-        email = request.data.get('email')
+        email = (request.data.get('email') or '').strip()
         if not email:
             return Response({'error': 'Debes ingresar un correo electronico.'}, status=status.HTTP_400_BAD_REQUEST)
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         if not user:
             return Response({'error': 'No existe un usuario con este correo electronico.'}, status=status.HTTP_404_NOT_FOUND)
 
-        # Genera un pin aleatorio de 6 digitos 
-        code = f"{random.randint(100000,999999)}"
+        # Genera un pin criptográficamente seguro de 6 dígitos
+        code = f"{secrets.randbelow(900000) + 100000}"
 
         # Invalida codigos anteriores no usados de este usuario.
         PasswordResetCode.objects.filter(user=user, is_used=False).update(is_used=True)
@@ -414,30 +497,39 @@ class RequestPasswordResetView(APIView):
         # Guarda el nuevo pin en la DB
         PasswordResetCode.objects.create(user=user, code=code)
 
-        # Envia el correo mediante el servidor SMTP de Gmail/Google workspace.
-        send_mail(
-            subject='Código de recuperación de contraseña SciConf',
-            message=(
-                f"Hola {user.first_name or user.username},\n\n"
-                f"Hiciste una solicitud para restablecer tu contraseña en SciConf.\n"
-                f"Tu código de verificación es:\n\n"
-                f"      {code}\n\n"
-                f"Este código es válido durante 15 minutos. \n"
-                f"Si no realizaste esta solicitud, puedes ignorar este correo de forma segura."
-            ),
-            from_email=None,
-            recipient_list=[user.email],
-            fail_silently=False,
-        )
+        # Envia el correo mediante el servidor SMTP configurado
+        try:
+            send_mail(
+                subject='Código de recuperación de contraseña SciConf',
+                message=(
+                    f"Hola {user.first_name or user.username},\n\n"
+                    f"Hiciste una solicitud para restablecer tu contraseña en SciConf.\n"
+                    f"Tu código de verificación es:\n\n"
+                    f"      {code}\n\n"
+                    f"Este código es válido durante 15 minutos. \n"
+                    f"Si no realizaste esta solicitud, puedes ignorar este correo de forma segura."
+                ),
+                from_email=None,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+        except Exception:
+            return Response(
+                {'error': 'No se pudo enviar el correo de recuperación en este momento. Intenta nuevamente.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         return Response({'message': 'Se ha enviado un código de 6 dígitos a tu correo electrónico.'}, status=status.HTTP_200_OK)
 
 
 class ConfirmPasswordResetView(APIView):
     """Paso 2: Valida el pin y actualiza la contraseña en la base de datos"""
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password_reset'
+
     def post(self, request):
-        email = request.data.get('email')
-        code = request.data.get('code')
+        email = (request.data.get('email') or '').strip()
+        code = (request.data.get('code') or '').strip()
         new_password = request.data.get('new_password')
 
         if not email or not code or not new_password:
@@ -452,10 +544,18 @@ class ConfirmPasswordResetView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         if not user:
             return Response({'error': 'Usuario no encontrado.'},
                             status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            django_validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response(
+                {'error': ' '.join(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Busca el codigo mas reciente asignado a este usuario
         reset_code = PasswordResetCode.objects.filter(user=user, code=code, is_used=False).order_by('-created_at').first()
